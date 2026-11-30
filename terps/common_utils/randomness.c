@@ -56,6 +56,28 @@ static void xo_seed_random_4(uint32_t seed0, uint32_t seed1, uint32_t seed2, uin
 #define FALSE 0
 #endif
 
+#ifdef __EMSCRIPTEN__
+
+/* Quengle: xoshiro128** seeded from the page's crypto.getRandomValues (emscripten's getentropy), not the clock: the
+ page seeds it for a run that has to play the same way each time (a random-seed setting, test runs), and leaves it
+ random otherwise. the platform choices below don't apply */
+#include <sys/random.h>
+
+static void rand_set_seed_page(void)
+{
+    uint32_t seeds[4] = { 0, 0, 0, 0 };
+    getentropy(seeds, sizeof(seeds));
+    /* xoshiro's state may not be all zeros */
+    if (!(seeds[0] | seeds[1] | seeds[2] | seeds[3]))
+        seeds[0] = 1;
+    xo_seed_random_4(seeds[0], seeds[1], seeds[2], seeds[3]);
+}
+
+#define RAND_SET_SEED() (rand_set_seed_page())
+#define RAND_GET() (xo_random())
+
+#else /* __EMSCRIPTEN__ */
+
 #ifdef OS_STDC
 
 /* Use our xoshiro128** as the native RNG, seeded from the clock. */
@@ -151,6 +173,8 @@ static uint32_t msc_random()
 
 #endif /* OS_WINDOWS */
 
+
+#endif /* __EMSCRIPTEN__ */
 
 /* If no native RNG is defined above, use the xoshiro128** implementation. */
 #ifndef RAND_SET_SEED
