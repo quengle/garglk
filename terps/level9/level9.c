@@ -44,6 +44,9 @@
 #include <time.h>
 
 #include "level9.h"
+#ifdef __EMSCRIPTEN__
+#include <sys/random.h>
+#endif
 
 #ifdef QUENGLE
 /* quengle: a part's own picture file beside it (gamedat2.dat → gamedat2.pic/.cga/.hrc), looked for as glk.c looks
@@ -4094,8 +4097,15 @@ L9BOOL LoadGame2(char *filename,char *picname)
 	codeptr=acodeptr;
 	if (constseed > 0)
 		randomseed=constseed;
+#ifdef __EMSCRIPTEN__
+	/* Quengle: the game's own random numbers start from the page's crypto.getRandomValues (emscripten's
+	   getentropy), not the clock: the page seeds it for a run that has to play the same way each time */
+	else
+		getentropy(&randomseed, sizeof(randomseed));
+#else
 	else
 		randomseed=(L9UINT16)time(NULL);
+#endif
 	strcpy(LastGame,filename);
 	return Running=TRUE;
 }
