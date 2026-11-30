@@ -651,6 +651,19 @@ type8 init_snd(type8* header)
 
 /* zero all registers and flags and load the game */
 
+#ifdef __EMSCRIPTEN__
+/* Quengle: the seed comes from the page's crypto.getRandomValues (emscripten's getentropy), not the clock: the page
+   seeds it for a run that has to play the same way each time (a random-seed setting, test runs), and leaves it
+   random otherwise */
+#include <sys/random.h>
+static unsigned int quengle_page_seed(void)
+{
+    unsigned int seed = 0;
+    getentropy(&seed, sizeof(seed));
+    return seed ? seed : 1;
+}
+#endif
+
 type8 ms_init(type8s * name, type8s * gfxname, type8s * hntname, type8s * sndname)
 {
 	FILE *fp;
@@ -675,7 +688,11 @@ type8 ms_init(type8s * name, type8s * gfxname, type8s * hntname, type8s * sndnam
 	else
 	{
 		undo_stat[0] = undo_stat[1] = 0;
+#ifdef __EMSCRIPTEN__
+		ms_seed((type32)quengle_page_seed());
+#else
 		ms_seed((type32)time(0));
+#endif
 		if (!(fp = fopen(name, "rb")))
 			return 0;
 		if ((fread(header, 1, 42, fp) != 42) || (read_l(header) != 0x4d615363))
