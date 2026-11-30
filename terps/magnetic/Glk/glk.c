@@ -6256,6 +6256,19 @@ gms_startup_code (int argc, char *argv[])
   return TRUE;
 }
 
+#ifdef __EMSCRIPTEN__
+/* Quengle: the seed comes from the page's crypto.getRandomValues (emscripten's getentropy), not the clock: the page
+   seeds it for a run that has to play the same way each time (a random-seed setting, test runs), and leaves it
+   random otherwise */
+#include <sys/random.h>
+static unsigned int quengle_page_seed(void)
+{
+    unsigned int seed = 0;
+    getentropy(&seed, sizeof(seed));
+    return seed ? seed : 1;
+}
+#endif
+
 static void
 gms_main (void)
 {
@@ -6348,7 +6361,11 @@ gms_main (void)
                                        1, wintype_TextGrid, 0);
 
   /* Seed the random number generator. */
+#ifdef __EMSCRIPTEN__
+  ms_seed (quengle_page_seed ());
+#else
   ms_seed (time (NULL));
+#endif
 
   /*
    * Load the game.  If no graphics are possible, then passing the NULL to
