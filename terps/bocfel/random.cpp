@@ -2,15 +2,15 @@
 //
 // SPDX-License-Identifier: MIT
 
-#ifdef __EMSCRIPTEN__
-#include <sys/random.h>
-#endif
 #include <cerrno>
 #include <chrono>
 #include <climits>
 #include <cstring>
 #include <fstream>
 #include <memory>
+#ifdef __EMSCRIPTEN__
+#include <sys/random.h>
+#endif
 
 #include "random.h"
 #include "iff.h"
