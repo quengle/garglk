@@ -33,6 +33,10 @@
 
 #include "os_glk_internal.h"
 
+#ifdef __EMSCRIPTEN__
+#include <sys/random.h>
+#endif
+
 #ifdef GSC_AUTOSAVE
 /*
  * gsc_autorestore_wanted()
@@ -1248,6 +1252,19 @@ gsc_startup_code (strid_t game_stream, strid_t restore_stream,
       scr_set_portable_random (TRUE);
       scr_reseed_random_sequence (scr_default_random_seed ());
     }
+#ifdef __EMSCRIPTEN__
+  /* Quengle: otherwise the seed comes from the page's crypto.getRandomValues
+     (emscripten's getentropy), not the clock: the page seeds it for a run that
+     has to play the same way each time (a random-seed setting, test runs), and
+     leaves it random otherwise */
+  else
+    {
+      scr_uint seed = 0;
+      getentropy (&seed, sizeof (seed));
+      scr_set_portable_random (TRUE);
+      scr_reseed_random_sequence (seed ? seed : 1);
+    }
+#endif
 
   /* Name the game file, while the stream is still open and at its start: both
      loaders below want the file from the beginning, and only one of them (the
