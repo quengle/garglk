@@ -2,6 +2,9 @@
 //
 // SPDX-License-Identifier: MIT
 
+#ifdef __EMSCRIPTEN__
+#include <sys/random.h>
+#endif
 #include <cerrno>
 #include <chrono>
 #include <climits>
@@ -116,6 +119,14 @@ static void seed_random(uint32_t seed)
         mode = Mode::Random;
 
         if (!options.random_seed.has_value()) {
+#ifdef __EMSCRIPTEN__
+            // Quengle: the seed comes from the page's crypto.getRandomValues (emscripten's getentropy), not the
+            // clock: the page seeds it for a run that has to play the same way each time (a random-seed setting,
+            // test runs), and leaves it random otherwise
+            uint32_t s = 0;
+            getentropy(&s, sizeof s);
+            xorshift32.srand(s != 0 ? s : 1);
+#else
             auto t = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
             const unsigned char *p = reinterpret_cast<const unsigned char *>(&t);
             uint32_t s = 0;
@@ -126,6 +137,7 @@ static void seed_random(uint32_t seed)
             }
 
             xorshift32.srand(s);
+#endif
         } else {
             xorshift32.srand(*options.random_seed);
         }
