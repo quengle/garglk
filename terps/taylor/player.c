@@ -865,6 +865,9 @@ void glk_main(void)
             InKaylethPreview = 0;
             JustStarted = 0;
             QuengleSkipPrompt = 1;
+            /* quengle: the room as a fresh start leaves it: the picture (its window too) and the top window's
+               description. the story below comes back from the page's replay; Look writes only the top */
+            Look();
         } else {
             StartGame();
         }
