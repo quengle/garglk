@@ -1808,6 +1808,12 @@ void driveroswrch(L9BYTE* a6)
 #endif
 }
 
+#ifdef QUENGLE
+static void quengle_autosave(void);
+/* this wait for a key already has its autosave */
+static L9BOOL quengle_key_wait_saved = FALSE;
+#endif
+
 void driverosrdch(L9BYTE* a6)
 {
 #ifdef L9DEBUG
@@ -1820,6 +1826,20 @@ void driverosrdch(L9BYTE* a6)
 	} else {
 		/* max delay of 1/50 sec */
 		*a6=os_readchar(20);
+#ifdef QUENGLE
+		/* menu games (Adrian Mole, The Archers) wait on keys more than on lines: their place is kept once per wait,
+		   at the driver call itself (its opcode and function number, two bytes back), which a continue runs again */
+		if (*a6 == 0) {
+			if (!quengle_key_wait_saved) {
+				codeptr -= 2;
+				quengle_autosave();
+				codeptr += 2;
+				quengle_key_wait_saved = TRUE;
+			}
+		} else {
+			quengle_key_wait_saved = FALSE;
+		}
+#endif
 	}
 }
 
@@ -2918,6 +2938,9 @@ static void quengle_autosave(void)
 	glk_put_buffer_stream(s, (char *)quengle_magic, 8);
 	glk_put_buffer_stream(s, (char *)&workspace, sizeof workspace);
 	glk_put_buffer_stream(s, (char *)extra, sizeof extra);
+	/* the game's first line, which picks its picture format (detect_gfx_mode): a continue prints no banner. after
+	   the rest, so autosaves from before it still load */
+	glk_put_buffer_stream(s, FirstLine, FIRSTLINESIZE);
 	glk_stream_close(s, NULL);
 }
 
@@ -2940,6 +2963,11 @@ L9BOOL quengle_restore(void)
 	{
 		memmove(&workspace, &temp, sizeof(GameState));
 		codeptr = acodeptr + workspace.codeptr;
+		if (glk_get_buffer_stream(s, FirstLine, FIRSTLINESIZE) == FIRSTLINESIZE)
+		{
+			FirstLine[FIRSTLINESIZE - 1] = 0;
+			FirstLinePos = (int)strlen(FirstLine);
+		}
 		randomseed = (L9UINT16)extra[0];
 		screencalled = extra[2];
 		showtitle = extra[3];

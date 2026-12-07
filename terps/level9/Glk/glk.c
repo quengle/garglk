@@ -2436,7 +2436,7 @@ static void
 quengle_graphics_draw (const gln_byte off_screen[], const glui32 palette[], int fresh)
 {
   static glui32 image = 0;
-  glui32 window_width, window_height, total, wanted;
+  glui32 window_width, window_height, total, wanted, needed;
   double scale;
   int width, height;
 
@@ -2462,7 +2462,10 @@ quengle_graphics_draw (const gln_byte off_screen[], const glui32 palette[], int 
     scale = QUENGLE_MAX_SCALE;
   if ((double) total * QUENGLE_MAX_SHARE / 100 / gln_graphics_height < scale)
     scale = (double) total * QUENGLE_MAX_SHARE / 100 / gln_graphics_height;
-  if (total > 0)
+  /* the share is whole percent and total only an estimate from it: left as it is while the picture fits and less
+     than a step is spare, or 19% and 20% took turns, each change a repaint and the next change */
+  needed = (glui32) (gln_graphics_height * scale);
+  if (total > 0 && (window_height < needed || window_height - needed > total / 100 + 1))
     {
       wanted = (glui32) ((gln_graphics_height * scale * 100 + total - 1) / total);
       if (wanted < 1)
