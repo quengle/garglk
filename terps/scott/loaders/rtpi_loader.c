@@ -575,6 +575,16 @@ static uint8_t *load_rtpi_zip_payload(uint8_t *data, size_t datalength) {
     /* Load the GROM data. Try the single g.bin file first. */
     size_t grom_length;
     uint8_t *grom_data = extract_file_from_zip_data(data, datalength, "g.bin", &grom_length);
+#ifdef QUENGLE
+    /* quengle: mame's .rpk keeps the five banks in one file */
+    if (!grom_data)
+        grom_data = extract_file_from_zip_data(data, datalength, "phm3189g.bin", &grom_length);
+    /* the banks are read as a whole: a short file is no full grom */
+    if (grom_data && grom_length < GROM_SIZE) {
+        free(grom_data);
+        grom_data = NULL;
+    }
+#endif
 
     /* If g.bin is not present, this may be the MAME zip format which
        splits the GROM across NUM_GROM_BANKS bank files (g3–g7). */
