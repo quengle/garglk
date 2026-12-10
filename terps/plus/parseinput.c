@@ -1,26 +1,41 @@
-//
-//  parseinput.c
-//  Part of Plus, an interpreter for Scott Adams Graphic Adventures Plus
-//
-//  Created by Petter Sjölund on 2022-06-04.
-//
+/*
+ *  parseinput.c
+ *  Part of Plus, an interpreter for Scott Adams Graphic Adventures Plus
+ *  Shares code with ScottFree, by Alan Cox, Chris Spiegel and Petter Sjölund
+ *
+ *  This program is free software; you can redistribute it and/or modify it
+ *  under the terms of the GNU General Public License as published by the Free
+ *  Software Foundation; either version 2 of the License, or (at your option)
+ *  any later version. See the file COPYING.
+ *
+ *  Created by Petter Sjölund on 2022-06-04.
+ */
 
 #include <ctype.h>
 #include <stdlib.h>
-#include <stdio.h>
 #include <string.h>
 
-#include "glk.h"
-
 #include "common.h"
-#include "definitions.h"
+#include "common_defines.h"
 #include "extracommands.h"
+#include "loaddatabase.h"
 #include "dumpactions.h"
 #include "parseinput.h"
-#ifdef QUENGLE
-#include "restorestate.h"
-#endif
-#include "restorestate.h"
+
+typedef enum {
+    WORD_NOT_FOUND,
+    OTHER_TYPE,
+    VERB_TYPE,
+    NOUN_TYPE,
+    ADVERB_TYPE,
+    PREPOSITION_TYPE,
+    NUM_WORD_TYPES,
+} WordType;
+
+typedef struct {
+    WordType Type;
+    uint8_t Index;
+} WordToken;
 
 static char **InputWordStrings = NULL;  /* Array of uppercased word strings from the player's input */
 static int WordsInInput = 0;           /* Number of words in the current input line */
@@ -73,39 +88,6 @@ int CompareUpToHashSign(const char *word1, const char *word2)
 /* Prompt the player for a single-character yes/no answer. Loops until
    a valid response is given. Returns 1 for yes, 0 for no. The expected
    characters are taken from the localised system messages. */
-#ifdef QUENGLE
-/* quengle: a line's first letter. a single-key wait has nothing to type into on an ipad without a keyboard: a tap,
-   or the key bar's return, sends return ("answer yes or no" forever). a line gets the keyboard: "yes", "y", "No"
-   all do */
-int YesOrNo(void)
-{
-    const char y = tolower((unsigned char)sys[YES][0]);
-    const char n = tolower((unsigned char)sys[NO][0]);
-    char buf[64];
-    event_t ev;
-
-    for (;;) {
-        glk_request_line_event(Bottom, buf, sizeof buf - 1, 0);
-        do {
-            glk_select(&ev);
-            if (ev.type != evtype_LineInput)
-                Updates(ev);
-        } while (ev.type != evtype_LineInput);
-        char reply = 0;
-        for (glui32 i = 0; i < ev.val1; i++)
-            if ((unsigned char)buf[i] > ' ') {
-                reply = tolower((unsigned char)buf[i]);
-                break;
-            }
-        lastwasnewline = 1;
-        if (reply == y)
-            return 1;
-        if (reply == n)
-            return 0;
-        Output(sys[ANSWER_YES_OR_NO]);
-    }
-}
-#else
 int YesOrNo(void)
 {
     glk_request_char_event(Bottom);
@@ -135,7 +117,6 @@ int YesOrNo(void)
     lastwasnewline = 1;
     return (result == 1);
 }
-#endif
 
 /* The most items we will ask about when disambiguating a noun */
 #define MAX_HASH_MATCHES 10
@@ -480,9 +461,9 @@ static int TokenizeInputWords(void)
         word_not_found = i;
     }
 
-    /* We wait to report "word not recognized" errors until we have tokenized all words   */
-    /* as we want to give other errors priority. Also helps deciding whether to say       */
-    /* "The rest of your command was ignored." */
+    /* We wait to report "word not recognized" errors until we have tokenized
+       all words, as we want to give other errors priority. Also helps deciding
+       whether to say "The rest of your input was ignored." */
     if (word_not_found >= 0) {
         if (!found_verb || verb_position > word_not_found)
             WordNotFoundError(0);
@@ -548,7 +529,7 @@ int IsNextParticiple(int partp, int noun2)
     if (WordIndex >= WordsInInput) {
         return 0;
     }
-    if (partp == 1) { // None
+    if (partp == 1) { /* None */
         return 0;
     }
     if (TokenWords[WordIndex].Type == NOUN_TYPE && partp == 2 && (noun2 == 0 || TokenWords[WordIndex].Index == noun2)) {
@@ -568,7 +549,6 @@ int IsNextParticiple(int partp, int noun2)
 }
 
 /* Debug display names for WordType enum values. */
-#ifdef DEBUG /* Only used by debug_print() */
 static const char * const WordTypeStrings[] = {
     "WORD_NOT_FOUND",
     "OTHER_TYPE",
@@ -577,7 +557,6 @@ static const char * const WordTypeStrings[] = {
     "ADVERB_TYPE",
     "PREPOSITION_TYPE"
 };
-#endif
 
 /* Map a token type to its corresponding dictionary array. */
 static DictWord *DictWordFromType(WordType type) {
@@ -634,8 +613,8 @@ typedef enum {
     NO_EXTRA_COMMAND_FOUND /* Only from HandleExtraCommand(): go on parsing */
 } ParseResult;
 
-/* Try to handle the current token as a meta-command (SAVE, LOAD, SCORE,
-   AGAIN, toggles like BRIEF/VERBOSE, etc.). Returns NO_EXTRA_COMMAND_FOUND
+/* Try to handle the current token as a meta-command (AGAIN, UNDO, RESTART,
+   TRANSCRIPT, RAMSAVE and so on; see ExtraWords). Returns NO_EXTRA_COMMAND_FOUND
    if the token isn't an extra command, COMMAND_READY if the player typed
    AGAIN (so the previous command is re-executed), or NO_COMMAND for other
    extra commands. */
@@ -646,9 +625,8 @@ static ParseResult HandleExtraCommand(void) {
         if (WordIndex < WordsInInput) {
             nextword = ParseWord(InputWordStrings[WordIndex], ExtraWords);
         }
-        /* The extra command words before ON are verbs */
-        /* and we want verb only or verb + noun/preposition, */
-        /* not two verbs. */
+        /* The extra command words before ON are verbs, and we want verb only
+           or verb + noun/preposition, not two verbs. */
         if (nextword < COM_ON) {
             nextword = 0;
         }
@@ -801,14 +779,6 @@ static void LineInput(void)
     FreeInputWords();
 
     for (;;) {
-#ifdef QUENGLE
-        /* quengle: the state as it stands at the prompt. a continue starts here, and its screen (replayed by the
-           host) already ends with the prompt */
-        QuengleAutosave();
-        if (quengle_resumed)
-            quengle_resumed = 0;
-        else
-#endif
         Display(Bottom, "\n\n%s, %s", Messages[ProtagonistString], sys[WHAT_NOW]);
         glk_request_line_event(Bottom, buf, (glui32)(sizeof buf - 1), 0);
 
