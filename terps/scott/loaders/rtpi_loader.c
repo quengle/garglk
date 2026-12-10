@@ -660,6 +660,21 @@ static uint8_t *load_rtpi_disk_payload(uint8_t *data, size_t datalength) {
    files, bad data) it returns UNKNOWN_GAME. */
 GameIDType DetectRTPI(uint8_t *data, size_t datalength) {
     int is_disk = !memcmp(entire_file, "PIRATE", 6) || !memcmp(entire_file, "ADV*RPI*CM", 10) || !memcmp(entire_file, "RTNPIRAT", 8);
+#ifdef QUENGLE
+    /* quengle: a disk by that name holds the game only with the original's files: later programs for the ti
+       (a sams-memory remake, its files PFILEn) reuse the name, and would be read as garbage */
+    if (is_disk) {
+        ti99_disk_file *files = TI99ReadDirectory(data, datalength);
+        int original = 0;
+        for (int i = 0; files != NULL && files[i].filename != NULL; i++)
+            if (strcmp(files[i].filename, DSK_TITLE_TEXT_FILE) == 0)
+                original = 1;
+        if (files != NULL)
+            TI99FreeDirectory(files);
+        if (!original)
+            return UNKNOWN_GAME;
+    }
+#endif
 
     uint8_t *grom_data = is_disk ? load_rtpi_disk_payload(data, datalength)
                                  : load_rtpi_zip_payload(data, datalength);
