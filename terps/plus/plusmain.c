@@ -2626,9 +2626,11 @@ void glk_main(void)
     set_erkyrath_random(0);
 
 #ifdef QUENGLE
-    /* quengle: a continue shows no title (the host replays the screen) */
+    /* quengle: a continue shows no title (the host replays the screen), only opens the windows the title leaves */
     int quengle_resuming = QuengleHasAutosave();
-    if (!quengle_resuming)
+    if (quengle_resuming)
+        DisplayInit();
+    else
 #endif
     DrawTitleImage();
     UpdateSettings();
