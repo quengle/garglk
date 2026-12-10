@@ -896,6 +896,11 @@ static fc_type setup_game(fc_type fc)
 #ifdef PROFILE
   resetwatch();
 #endif
+#ifdef QUENGLE
+  /* a continue prints nothing before its replay: text in the window makes the host take it for a redraw */
+  quengle_resuming=quengle_has_autosave();
+  if (!quengle_resuming)
+#endif
   writeln("Loading game...");
   if (!read_agx(fc,0) && !readagt(fc,0)) 
     fatal("Unable to load game.");
@@ -928,7 +933,6 @@ static fc_type setup_game(fc_type fc)
   start_interface(fc);
   fontcmd(2,0);   /* Set initial font */
 #ifdef QUENGLE
-  quengle_resuming=quengle_has_autosave();
   if (quengle_resuming) {
     have_ins=0;
     close_ins_file();
