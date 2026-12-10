@@ -43,6 +43,11 @@ typedef struct {
 ti99_disk_file *TI99ReadDirectory(const uint8_t *dsk, size_t length);
 void TI99FreeDirectory(ti99_disk_file *files);
 
+#ifdef QUENGLE
+/* The name of the file whose sectors hold that byte of the image, or NULL. */
+const char *TI99FileAt(const uint8_t *dsk, size_t length, const ti99_disk_file *files, size_t offset);
+#endif
+
 /* Load the object file of that name. Returns 0 if it is missing or
    is not an object file. On success the caller calls TI99FreeObject(). */
 int TI99LoadObject(const uint8_t *dsk, size_t length, const ti99_disk_file *files, const char *name, ti99_object *obj);

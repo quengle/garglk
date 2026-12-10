@@ -95,6 +95,27 @@ void TI99FreeDirectory(ti99_disk_file *files) {
     free(files);
 }
 
+#ifdef QUENGLE
+const char *TI99FileAt(const uint8_t *dsk, size_t length, const ti99_disk_file *files, size_t offset) {
+    size_t wanted = offset / SECTOR_SIZE;
+    for (int i = 0; files[i].filename != NULL; i++) {
+        const uint8_t *fdr = dsk + files[i].fdr_offset;
+        size_t done = 0;
+        for (int k = FDR_DATA_CHAIN; k + FDR_CHAIN_ENTRY <= SECTOR_SIZE; k += FDR_CHAIN_ENTRY) {
+            size_t sector = fdr[k] | ((fdr[k + 1] & 0x0f) << 8);
+            size_t last = (fdr[k + 1] >> 4) | (fdr[k + 2] << 4);
+            if (sector == 0 || last < done)
+                break;
+            if (wanted >= sector && wanted <= sector + (last - done))
+                return files[i].filename;
+            done = last + 1;
+        }
+    }
+    (void)length;
+    return NULL;
+}
+#endif
+
 static const ti99_disk_file *FindFile(const ti99_disk_file *files, const char *name) {
     for (int i = 0; files[i].filename != NULL; i++) {
         if (strcmp(files[i].filename, name) == 0)
