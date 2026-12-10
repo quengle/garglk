@@ -440,6 +440,43 @@ static glui32 QuengleFirstLetter(void)
             return (unsigned char)buf[i];
     return 0;
 }
+
+/* quengle: a disk with several games: the pick, kept with the autosave (the host keeps /autosave/ together).
+   read only when there's an autosave to continue; -1 for none */
+#define QUENGLE_MENU_PICK "/autosave/scott-menu"
+
+static int QuengleMenuPick(int count)
+{
+    if (!QuengleHasAutosave())
+        return -1;
+    frefid_t fref = glkunix_fileref_create_by_name_uncleaned(fileusage_Data | fileusage_BinaryMode, QUENGLE_MENU_PICK, 0);
+    int pick = -1;
+    if (fref != NULL && glk_fileref_does_file_exist(fref)) {
+        strid_t s = glk_stream_open_file(fref, filemode_Read, 0);
+        if (s != NULL) {
+            glsi32 c = glk_get_char_stream(s);
+            if (c >= 0 && c < count)
+                pick = c;
+            glk_stream_close(s, NULL);
+        }
+    }
+    if (fref != NULL)
+        glk_fileref_destroy(fref);
+    return pick;
+}
+
+static void QuengleKeepMenuPick(int pick)
+{
+    frefid_t fref = glkunix_fileref_create_by_name_uncleaned(fileusage_Data | fileusage_BinaryMode, QUENGLE_MENU_PICK, 0);
+    if (fref == NULL)
+        return;
+    strid_t s = glk_stream_open_file(fref, filemode_Write, 0);
+    if (s != NULL) {
+        glk_put_char_stream(s, (unsigned char)pick);
+        glk_stream_close(s, NULL);
+    }
+    glk_fileref_destroy(fref);
+}
 #endif
 
 /* Prompt for a yes/no response via single-character input.
@@ -496,9 +533,23 @@ int SelectGameFromMenu(const char *intro, const char **titles, int count)
         Display(Bottom, "\n%c. %s", label, titles[i]);
     }
 
+#ifdef QUENGLE
+    /* quengle: a continue plays the game its autosave was taken in */
+    int kept = QuengleMenuPick(count);
+    if (kept >= 0) {
+        glk_window_clear(Bottom);
+        return kept;
+    }
+#endif
     int choice = -1;
     do {
+#ifdef QUENGLE
+        /* a line, as YesOrNo's answer: a key has nothing to type into on an ipad without a keyboard */
+        Output("\n");
+        glui32 c = QuengleFirstLetter();
+#else
         glui32 c = GetKeyPress(1);
+#endif
         int idx = -1;
         if (c >= '1' && c <= '9')
             idx = (int)(c - '1');
@@ -510,6 +561,9 @@ int SelectGameFromMenu(const char *intro, const char **titles, int count)
             choice = idx;
     } while (choice < 0);
 
+#ifdef QUENGLE
+    QuengleKeepMenuPick(choice);
+#endif
     glk_window_clear(Bottom);
     return choice;
 }
