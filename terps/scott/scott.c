@@ -424,6 +424,11 @@ one letter.\n\nDo you want to restore previously saved game?\n",
        fall back to plain ScottFree mode. */
     if (Game->type == US_VARIANT) {
         if (HasGraphics()) {
+#ifdef QUENGLE
+            /* quengle: no title on a continue: its pages reopen and clear the story window, and the host replays
+               the screen only into one the game left alone */
+            if (!quengle_resuming)
+#endif
             DrawTitleImageScott();
             OpenGraphicsWindow();
             ApplyUSSysmess();
