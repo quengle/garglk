@@ -1,4 +1,11 @@
 /*
+ *	  This program is free software; you can redistribute it and/or
+ *	  modify it under the terms of the GNU General Public License
+ *	  as published by the Free Software Foundation; either version
+ *	  2 of the License, or (at your option) any later version.
+ */
+
+/*
  *  scott_meta.c
  *  Part of ScottFree, an interpreter for adventures in Scott Adams format
  *
@@ -14,7 +21,7 @@
 
 #include "restore_state.h"
 
-#include "parser.h"
+#include "scott_parser.h"
 #include "scott.h"
 #include "scott_meta.h"
 #include "scott_actions.h"
@@ -46,12 +53,17 @@ static strid_t OpenPromptedStream(glui32 usage, glui32 mode, int unicode,
     return file;
 }
 
-/* Write the current game state to an open stream: counters, room flags,
-   bit flags, location, and item positions. */
-static void WriteSavedGame(strid_t file)
+/* Save the current game state to a file via Glk file prompts.
+   Writes counters, room flags, bit flags, location, and item positions. */
+void SaveGame(void)
 {
     int ct;
     char buf[128];
+
+    strid_t file = OpenPromptedStream(fileusage_TextMode | fileusage_SavedGame,
+        filemode_Write, 0, NULL);
+    if (file == NULL)
+        return;
 
     SavedState *s = SaveCurrentState();
 
@@ -70,17 +82,6 @@ static void WriteSavedGame(strid_t file)
     }
 
     FreeSavedState(s);
-}
-
-/* Save the current game state to a file via Glk file prompts. */
-void SaveGame(void)
-{
-    strid_t file = OpenPromptedStream(fileusage_TextMode | fileusage_SavedGame,
-        filemode_Write, 0, NULL);
-    if (file == NULL)
-        return;
-
-    WriteSavedGame(file);
     glk_stream_close(file, NULL);
     Output(sys[SAVED]);
 }
@@ -117,14 +118,21 @@ static int ReadSavedGame(strid_t file, SavedState *s)
     s->CurrentLoc = Loc;
     s->LightTime = LightTime;
 
-    /* Backward compatibility */
+    /* DarkFlag is saved as a bit in BitFlags */
     if (DarkFlag)
         s->BitFlags |= (uint64_t)1 << DARKBIT;
+
+    /* The TI-99/4A cartridge restores the saved bytes as they are (GPL
+       >6981, a raw block LOAD) and never checks an item location against
+       the room count. CAVE1 and CAVE2 depend on that: a CAVE1 save has
+       items in rooms that the smaller CAVE2 database does not have. The
+       player's own room is still checked above. */
+    int max_item_room = CurrentGame == TI994A ? 255 : GameHeader.NumRooms;
 
     for (ct = 0; ct <= GameHeader.NumItems; ct++) {
         if (glk_get_line_stream(file, buf, sizeof buf) == 0
             || sscanf(buf, "%hd\n", &lo) != 1
-            || lo < 0 || (lo > GameHeader.NumRooms && lo != CARRIED))
+            || lo < 0 || (lo > max_item_room && lo != CARRIED))
             return 0;
         s->ItemLocations[ct] = (unsigned char)lo;
     }
@@ -168,61 +176,6 @@ void LoadGame(void)
     StopTime = 1;
     should_look_in_transcript = 1;
 }
-
-#ifdef QUENGLE
-/* quengle: autosave, in the save file's own format. written at each line input (parser.c), read once at startup
-   (scott.c). the screen comes back from the host's replay (host.js) */
-static strid_t QuengleAutosaveStream(glui32 mode)
-{
-    frefid_t fref = glkunix_fileref_create_by_name_uncleaned(fileusage_SavedGame | fileusage_TextMode,
-        "/autosave/scott.sav", 0);
-    strid_t s = NULL;
-    if (fref == NULL)
-        return NULL;
-    if (mode == filemode_Write || glk_fileref_does_file_exist(fref))
-        s = glk_stream_open_file(fref, mode, 0);
-    glk_fileref_destroy(fref);
-    return s;
-}
-
-int QuengleHasAutosave(void)
-{
-    frefid_t fref = glkunix_fileref_create_by_name_uncleaned(fileusage_SavedGame | fileusage_TextMode,
-        "/autosave/scott.sav", 0);
-    int exists = fref != NULL && glk_fileref_does_file_exist(fref);
-    if (fref != NULL)
-        glk_fileref_destroy(fref);
-    return exists;
-}
-
-void QuengleAutosave(void)
-{
-    strid_t file = QuengleAutosaveStream(filemode_Write);
-    if (file == NULL)
-        return;
-    WriteSavedGame(file);
-    glk_stream_close(file, NULL);
-}
-
-/* 1 when the autosave was read and applied; a file that doesn't fit this game is ignored */
-int QuengleRestoreAutosave(void)
-{
-    strid_t file = QuengleAutosaveStream(filemode_Read);
-    if (file == NULL)
-        return 0;
-    SavedState *state = SaveCurrentState();
-    int success = ReadSavedGame(file, state);
-    glk_stream_close(file, NULL);
-    if (success)
-        RestoreState(state);
-    FreeSavedState(state);
-    if (success) {
-        SaveUndo();
-        JustStarted = 0;
-    }
-    return success;
-}
-#endif
 
 void RestartGame(void)
 {
@@ -381,8 +334,7 @@ int PerformExtraCommand(int extra_stop_time)
     case EXCEPT:
         /* A bare EXCEPT/BUT (not following ALL) is meaningless: drop the
            command chain and fall through to the "not handled" path so the
-           caller prints "I don't understand". Without this break it fell into
-           FLICKER and silently switched the flicker option on. */
+           caller prints "I don't understand". */
         FreeCommands();
         break;
     case FLICKER:
@@ -419,66 +371,6 @@ static glui32 GetKeyPress(int unicode)
     return ev.val1;
 }
 
-#ifdef QUENGLE
-/* quengle: a line's first letter. a single-key wait has nothing to type into on an ipad without a keyboard: a tap,
-   or the key bar's return, sent return ("answer yes or no" forever). a line gets the prompt, the keyboard, the key
-   bar: "yes", "y", "No" all do */
-static glui32 QuengleFirstLetter(void)
-{
-    static char buf[64];
-    event_t ev;
-    glui32 i;
-
-    glk_request_line_event(Bottom, buf, sizeof buf - 1, 0);
-    do {
-        glk_select(&ev);
-        if (ev.type != evtype_LineInput)
-            Updates(ev);
-    } while (ev.type != evtype_LineInput);
-    for (i = 0; i < ev.val1; i++)
-        if ((unsigned char)buf[i] > ' ')
-            return (unsigned char)buf[i];
-    return 0;
-}
-
-/* quengle: a disk with several games: the pick, kept with the autosave (the host keeps /autosave/ together).
-   read only when there's an autosave to continue; -1 for none */
-#define QUENGLE_MENU_PICK "/autosave/scott-menu"
-
-static int QuengleMenuPick(int count)
-{
-    if (!QuengleHasAutosave())
-        return -1;
-    frefid_t fref = glkunix_fileref_create_by_name_uncleaned(fileusage_Data | fileusage_BinaryMode, QUENGLE_MENU_PICK, 0);
-    int pick = -1;
-    if (fref != NULL && glk_fileref_does_file_exist(fref)) {
-        strid_t s = glk_stream_open_file(fref, filemode_Read, 0);
-        if (s != NULL) {
-            glsi32 c = glk_get_char_stream(s);
-            if (c >= 0 && c < count)
-                pick = c;
-            glk_stream_close(s, NULL);
-        }
-    }
-    if (fref != NULL)
-        glk_fileref_destroy(fref);
-    return pick;
-}
-
-static void QuengleKeepMenuPick(int pick)
-{
-    frefid_t fref = glkunix_fileref_create_by_name_uncleaned(fileusage_Data | fileusage_BinaryMode, QUENGLE_MENU_PICK, 0);
-    if (fref == NULL)
-        return;
-    strid_t s = glk_stream_open_file(fref, filemode_Write, 0);
-    if (s != NULL) {
-        glk_put_char_stream(s, (unsigned char)pick);
-        glk_stream_close(s, NULL);
-    }
-    glk_fileref_destroy(fref);
-}
-#endif
-
 /* Prompt for a yes/no response via single-character input.
    Uses the localized first characters of sys[YES] and sys[NO]. */
 int YesOrNo(void)
@@ -488,23 +380,17 @@ int YesOrNo(void)
     const char n = tolower((unsigned char)sys[NO][0]);
 
     do {
-#ifdef QUENGLE
-        glui32 key = QuengleFirstLetter();
-#else
         glui32 key = GetKeyPress(1);
         if ((glsi32)key > ' ') {
             glk_put_char_stream_uni(glk_window_get_stream(Bottom), key);
         }
-#endif
         const char reply = key < 0x100 ? tolower((int)key) : 0;
         if (reply == y) {
             result = 1;
         } else if (reply == n) {
             result = 2;
         } else {
-#ifndef QUENGLE
             Output("\n");
-#endif
             Output(sys[ANSWER_YES_OR_NO]);
         }
     } while (result == 0);
@@ -533,23 +419,9 @@ int SelectGameFromMenu(const char *intro, const char **titles, int count)
         Display(Bottom, "\n%c. %s", label, titles[i]);
     }
 
-#ifdef QUENGLE
-    /* quengle: a continue plays the game its autosave was taken in */
-    int kept = QuengleMenuPick(count);
-    if (kept >= 0) {
-        glk_window_clear(Bottom);
-        return kept;
-    }
-#endif
     int choice = -1;
     do {
-#ifdef QUENGLE
-        /* a line, as YesOrNo's answer: a key has nothing to type into on an ipad without a keyboard */
-        Output("\n");
-        glui32 c = QuengleFirstLetter();
-#else
         glui32 c = GetKeyPress(1);
-#endif
         int idx = -1;
         if (c >= '1' && c <= '9')
             idx = (int)(c - '1');
@@ -561,9 +433,6 @@ int SelectGameFromMenu(const char *intro, const char **titles, int count)
             choice = idx;
     } while (choice < 0);
 
-#ifdef QUENGLE
-    QuengleKeepMenuPick(choice);
-#endif
     glk_window_clear(Bottom);
     return choice;
 }

@@ -6,11 +6,14 @@
  *	Copyright:
  *	    This software is placed under the GNU license.
  *
- *	Statement:
+ *	Statement (from the original ScottFree, and about that program only):
  *	    Everything in this program has been deduced or obtained solely
  *	from published material. No game interpreter code has been
  *	disassembled, only published BASIC sources (PC-SIG, and Byte Dec
  *	1980) have been used.
+ *
+ *	Later additions, such as the ROM-exact picture renderers, follow
+ *	disassemblies of the original interpreters.
  */
 
 /*
@@ -28,11 +31,12 @@
 
 #include "debugprint.h"
 #include "memory_allocation.h"
-#include "read_le16.h"
+#include "byteorder.h"
 #include "common_utils.h"
 #include "scott_defines.h"
+#include "scott_sysmess.h"
 
-// clang-format off
+/* clang-format off */
 
 #define LIGHT_SOURCE 9         /* Always 9 how odd */
 #define CARRIED      255       /* Carried */
@@ -40,7 +44,7 @@
 #define DARKBIT      15
 #define LIGHTOUTBIT  16        /* Light gone out */
 
-// clang-format on
+/* clang-format on */
 
 /* Number of exit directions per room (N/S/E/W/U/D) */
 #define NUM_EXITS 6
@@ -105,7 +109,7 @@ typedef struct {
     uint8_t Image;
 } Item;
 
-// clang-format off
+/* clang-format off */
 
 #define YOUARE                 0x1     /* You are not I am */
 #define SCOTTLIGHT             0x2     /* Authentic Scott Adams light messages */
@@ -122,7 +126,7 @@ typedef struct {
 #define PC_STYLE            0x1000     /* Display in style used on IBM PC (MS-DOS) */
 #define FLICKER_ON          0x2000     /* Flicker room description like some original games */
 
-// clang-format on
+/* clang-format on */
 
 #define MAX_GAMEFILE_SIZE 250000
 
@@ -144,35 +148,38 @@ void vDisplay(winid_t w, const char *fmt, va_list ap)
 #endif
     ;
 void PutUnicodeString(strid_t stream, const char *string);
-GameIDType LoadDatabase(FILE *f);
 void Updates(event_t ev);
-const char *MapSynonym(int noun);
 void UpdateSettings(void);
-void FreeDatabase(void);
 
 extern GameInfo *Game;
+/* The game database; scott_database.c */
 extern Header GameHeader;
 extern Room *Rooms;
 extern Item *Items;
 extern Action *Actions;
 extern const char **Verbs, **Nouns, **Messages;
-extern char *title_screen;
-extern uint8_t *ZXLoadingScreen;
-extern winid_t Bottom, Top, Graphics;
+/* The active system messages, indexed by SysMessageType */
 extern const char *sys[];
-extern const char *system_messages[];
-extern uint8_t *entire_file;
-extern size_t file_length;
-extern int file_baseline_offset;
-extern int split_screen;
+/* The platform the game was written for */
+extern MachineType CurrentSys;
+
+/* The game state that is saved and restored, together with GameHeader and
+   the item locations (SavedState in restore_state.h) */
 extern uint64_t BitFlags;
-extern int LightRefill;
 extern int Counters[];
-extern int AnimationFlag;
-extern int SavedRoom;
-extern int AutoInventory;
 extern int CurrentCounter;
 extern int RoomSaved[];
+extern int SavedRoom;
+extern int LightRefill;
+extern int AutoInventory;
+extern int StopTime;
+/* StopTime value that keeps the implicit actions from running on the next
+   turn (e.g. after SCORE or INVENTORY). */
+#define SKIP_IMPLICIT_TURNS 2
+
+extern int AnimationFlag;
+extern int gli_slowdraw;
+
 extern int Options;
 /* The load trace of the -d option (DEBUGGING): what the database loaders
    read, on stderr. */
@@ -181,38 +188,19 @@ extern int Options;
         if (Options & DEBUGGING)          \
             fprintf(stderr, __VA_ARGS__); \
     } while (0)
-extern int StopTime;
-/* StopTime value that keeps the implicit actions from running on the next
-   turn (e.g. after SCORE or INVENTORY). */
-#define SKIP_IMPLICIT_TURNS 2
-extern int should_look_in_transcript;
-extern int ImageWidth;
-extern int ImageHeight;
-extern const char *game_file;
-extern int showing_inventory;
-extern MachineType CurrentSys;
-extern int lastwasnewline;
-extern char *DirPath;
-extern int showing_closeup;
-extern int last_image_index;
-extern int gli_slowdraw;
-extern int should_draw_image;
 struct Command;
 extern struct Command *CurrentCommand;
 extern strid_t Transcript;
-extern glui32 TopWidth, TopHeight;
 extern int JustStarted;
-#ifdef QUENGLE
-extern int quengle_resumed;
-int QuengleHasAutosave(void);
-void QuengleAutosave(void);
-int QuengleRestoreAutosave(void);
-#endif
 extern int should_restart;
 
 GLK_ATTRIBUTE_NORETURN void CleanupAndExit(void);
-int MatchUpItem(int noun, int loc);
-void ParseItemSlashAutoGet(int index);
+
+/* The pieces of the main program (scott_main.c) that live in scott.c */
+extern int forced_style; /* Display style number of the -t option, or -1 */
+void SelectSystemMessages(void);
+void SetUpGame(void);
+void PlayTurn(void);
 
 /* Is the item carried or in the current room? */
 static inline int IsPresent(int item)

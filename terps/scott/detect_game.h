@@ -1,9 +1,16 @@
-//
-//  detect_game.h
-//  part of ScottFree, an interpreter for adventures in Scott Adams format
-//
-//  Created by Petter Sjölund on 2022-01-10.
-//
+/*
+ *	  This program is free software; you can redistribute it and/or
+ *	  modify it under the terms of the GNU General Public License
+ *	  as published by the Free Software Foundation; either version
+ *	  2 of the License, or (at your option) any later version.
+ */
+
+/*
+ *  detect_game.h
+ *  Part of ScottFree, an interpreter for adventures in Scott Adams format
+ *
+ *  Created by Petter Sjölund on 2022-01-10.
+ */
 
 #ifndef detect_game_h
 #define detect_game_h
@@ -12,20 +19,24 @@
 #include <stdint.h>
 
 GameIDType DetectGame(const char *file_name);
-int SeekIfNeeded(int expected_start, size_t *offset, uint8_t **ptr);
-GameIDType TryLoading(uint8_t *data, size_t datasize, const GameInfo *info, int dict_start);
-DictionaryType GetId(const uint8_t *data, size_t datasize, size_t *offset);
-int FindCode(const uint8_t *data, size_t datasize, const char *pattern, int patternLen);
-uint8_t *ReadHeader(uint8_t *ptr);
-int ParseHeader(int *h, HeaderType type, Header *out);
-void PrintHeaderInfo(int *h, const Header *hdr);
-uint8_t *SeekToPos(int offset);
 
-void SetGameHeader(const Header *h);
-void AllocateGameData(void);
-int ReadRoomExits(uint8_t **ptr, int num_rooms, const uint8_t *endptr);
-int ReadItemLocations(uint8_t **ptr, int num_items, const uint8_t *endptr);
+/* Path of the game file and the directory it is in, where companion files
+   are looked for */
+extern const char *game_file;
+extern char *DirPath;
 
-extern int header[];
+/* The raw game file in memory, and the offset to add to the addresses of
+   the game table when the file has extra data prepended */
+extern uint8_t *entire_file;
+extern size_t file_length;
+extern int file_baseline_offset;
+
+/* The message strings as read from the game file, before they are mapped
+   to sys[] */
+extern const char *system_messages[];
+
+/* Title screen text and ZX Spectrum SCREEN$ loading picture, or NULL */
+extern char *title_screen;
+extern uint8_t *ZXLoadingScreen;
 
 #endif /* detect_game_h */

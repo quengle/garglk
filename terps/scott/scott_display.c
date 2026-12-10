@@ -1,4 +1,11 @@
 /*
+ *	  This program is free software; you can redistribute it and/or
+ *	  modify it under the terms of the GNU General Public License
+ *	  as published by the Free Software Foundation; either version
+ *	  2 of the License, or (at your option) any later version.
+ */
+
+/*
  *  scott_display.c
  *  Part of ScottFree, an interpreter for adventures in Scott Adams format
  *
@@ -20,14 +27,12 @@
 #include "vector_common.h"
 #include "rtpi_graphics.h"
 
-#include "game_specific.h"
+#include "adventureland.h"
+#include "game_dispatch.h"
 #include "gremlins.h"
-#include "hulk.h"
-#include "robin_of_sherwood.h"
-#include "seas_of_blood.h"
 
-#include "parser.h"
-#include "saga.h"
+#include "scott_parser.h"
+#include "us_display.h"
 
 /* DrawBlack() blanks the top half of a ZX Spectrum screen (256x192). */
 #define ZX_PICTURE_WIDTH 256
@@ -48,6 +53,29 @@
 #define SAVAGE_BEAR_ITEM 20
 #define SAVAGE_BEACH_ROOM 8
 #define SAVAGE_BEAR_IMAGE 9
+
+/* The windows, and the size of the top one in characters */
+winid_t Bottom, Top;
+winid_t Graphics;
+glui32 TopWidth; /* Terminal width */
+glui32 TopHeight; /* Height of top window */
+int split_screen = 1;
+
+/* Size of the room pictures in pixels */
+int ImageWidth = 256; /* 32 character columns */
+int ImageHeight = 96;
+
+/* Display state flags — track what's currently shown to avoid redundant
+   redraws */
+int showing_inventory = 0;
+int showing_closeup = 0;
+int last_image_index = -1;
+int lastwasnewline = 0;
+/* Set from the start, so that the first room has its picture even when no
+   arrange event comes first to ask for one. */
+int should_draw_image = 1;
+
+int should_look_in_transcript = 0;
 
 static strid_t room_description_stream = NULL;
 int print_look_to_transcript = 0;
@@ -249,10 +277,7 @@ void OpenGraphicsWindow(void)
         FitPictureToGraphicsWindow(&graphheight, &optimal_height);
 
         if (graphheight > optimal_height) {
-            winid_t parent = glk_window_get_parent(Graphics);
-            if (parent)
-                glk_window_set_arrangement(parent, winmethod_Above | winmethod_Fixed,
-                    optimal_height, NULL);
+            SetFixedWindowHeight(Graphics, optimal_height);
         }
 
     /* Set the graphics window background to match
@@ -272,10 +297,7 @@ void OpenGraphicsWindow(void)
             Graphics = glk_window_open(Bottom, winmethod_Above | winmethod_Proportional, GRAPHICS_WIN_PERCENT,
                 wintype_Graphics, GLK_GRAPHICS_ROCK);
         FitPictureToGraphicsWindow(&graphheight, &optimal_height);
-        winid_t parent = glk_window_get_parent(Graphics);
-        if (parent)
-            glk_window_set_arrangement(parent, winmethod_Above | winmethod_Fixed,
-                optimal_height, NULL);
+        SetFixedWindowHeight(Graphics, optimal_height);
     }
 }
 
@@ -362,22 +384,8 @@ void DrawRoomImage(void)
         return;
     }
 
-    switch (CurrentGame) {
-    case SEAS_OF_BLOOD:
-    case SEAS_OF_BLOOD_C64:
-        SeasOfBloodRoomImage();
+    if (GameRoomImage())
         return;
-    case ROBIN_OF_SHERWOOD:
-    case ROBIN_OF_SHERWOOD_C64:
-        RobinOfSherwoodLook();
-        return;
-    case HULK:
-    case HULK_C64:
-        HulkLook();
-        return;
-    default:
-        break;
-    }
 
     if (Rooms[MyLoc].Image == NO_IMAGE) {
         CloseGraphicsWindow();
@@ -525,14 +533,13 @@ void Look(void)
     r = &Rooms[MyLoc];
 
     if (!r->Text) {
-        /* Flush rather than bare-return: buf and room_description_stream are
-           already allocated/open, and only FlushRoomDescription frees and
-           closes them. A bare return leaks both every time it is hit. */
+        /* buf and room_description_stream are already allocated/open, and only
+           FlushRoomDescription frees and closes them. */
         FlushRoomDescription(buf);
         return;
     }
-    /* An initial asterisk means the room description should not */
-    /* start with "You are" or equivalent */
+    /* An initial asterisk means the room description should not
+       start with "You are" or equivalent */
     if (*r->Text == '*') {
         WriteToRoomDescriptionStream("%s", r->Text + 1);
     } else {

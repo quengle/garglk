@@ -10,9 +10,11 @@
  Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer in the documentation and/or other materials provided with the distribution.
  THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
- Cut down to a reader of whole files for Spatterlight: the write path, the
- file streams and the error info of the original are gone, and every track
- and sector link is checked before it is followed.
+ Little of the original code remains. It was rewritten for Spatterlight in
+ October 2026 as a reader of whole files: the write path, the file streams and
+ the error info are gone, and every track and sector link is checked before it
+ is followed. What it keeps is the outline, such as the disk geometry and some
+ of the function names, so the notice above stays.
  */
 
 #ifndef c64diskimage_h
@@ -43,6 +45,14 @@ char **di_get_all_file_names(const DiskImage *di, int *numfiles);
    file, if its first sector is off the disk or links off the disk, or if
    memory runs out. A file whose chain of sectors goes wrong further on (a
    link off the disk, or back to a sector already read) ends there. */
+
+/* The file at index number (from 0) of the list that
+   di_get_all_file_names() gives, so that files of the same name can each be
+   read, and a name is never taken as a pattern. If type is not NULL it is
+   set to the file type, the low three bits of the type byte of the entry
+   (1 SEQ, 2 PRG, 3 USR, 4 REL), or to 0 if there is no such file. */
+uint8_t *di_read_file_number(const DiskImage *di, int number, size_t *length,
+    int *type);
 
 /* The first file whose name matches name, in which ? matches any character
    and * the rest of the name. No file matches a name of more than 16

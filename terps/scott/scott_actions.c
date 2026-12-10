@@ -1,4 +1,11 @@
 /*
+ *	  This program is free software; you can redistribute it and/or
+ *	  modify it under the terms of the GNU General Public License
+ *	  as published by the Free Software Foundation; either version
+ *	  2 of the License, or (at your option) any later version.
+ */
+
+/*
  *  scott_actions.c
  *  Part of ScottFree, an interpreter for adventures in Scott Adams format
  *
@@ -15,20 +22,21 @@
 #include "vector_common.h"
 #include "rtpi_graphics.h"
 
-#include "game_specific.h"
-#include "gremlins.h"
+#include "closeups.h"
+#include "game_dispatch.h"
 #include "hulk.h"
-#include "robin_of_sherwood.h"
 #include "seas_of_blood.h"
 
-#include "parser.h"
+#include "scott_parser.h"
 #include "ti99_4a_terp.h"
-#include "saga.h"
+#include "us_display.h"
 
 #include "randomness.h"
 
 #include "scott.h"
+#include "scott_database.h"
 #include "scott_meta.h"
+#include "scott_opcodes.h"
 #include "scott_actions.h"
 #include "scott_display.h"
 
@@ -491,8 +499,8 @@ typedef struct {
        which exceeds the NUM_CONDITIONS params the condition phase can push.
        Sized for the reader and zeroed, so an action whose opcodes consume
        more params than its conditions supplied reads a defined 0 (item/room 0)
-       rather than running off the end of the array into the stack and using the
-       garbage as an Items[] index. */
+       rather than running off the end of the array into the stack and using
+       the garbage as an Items[] index. */
     int param[NUM_OPCODES * 2];
     int pptr;
     int continuation;
@@ -505,7 +513,8 @@ static int NextParam(LineState *line)
 }
 
 /* Test the conditions of line ct, collecting its parameters.
-   Conditions are encoded as (value * 20 + condition_code). Condition
+   Conditions are encoded as (value * CONDITION_MULTIPLIER +
+   condition_code). Condition
    code 0 stores a parameter for later use by action opcodes.
    Returns 0 as soon as a condition fails. */
 static int CheckConditions(int ct, LineState *line)
@@ -542,38 +551,7 @@ static void GameSpecificOpcode(LineState *line)
     } else {
         p = NextParam(line);
     }
-    switch (CurrentGame) {
-        case SPIDERMAN:
-        case SPIDERMAN_C64:
-        case SPIDERMAN_ATARI8:
-            DrawBlack();
-            break;
-        case SECRET_MISSION:
-        case SECRET_MISSION_C64:
-            SecretAction(p);
-            break;
-        case ADVENTURELAND:
-        case ADVENTURELAND_C64:
-            AdventurelandAction(p);
-            break;
-        case SEAS_OF_BLOOD:
-        case SEAS_OF_BLOOD_C64:
-            BloodAction(p);
-            break;
-        case ROBIN_OF_SHERWOOD:
-        case ROBIN_OF_SHERWOOD_C64:
-            SherwoodAction(p);
-            break;
-        case GREMLINS:
-        case GREMLINS_SPANISH:
-        case GREMLINS_SPANISH_C64:
-        case GREMLINS_GERMAN:
-        case GREMLINS_GERMAN_C64:
-            GremlinsAction();
-            break;
-        default:
-            break;
-    }
+    GameOpcode(p);
 }
 
 /* Run one opcode. Opcodes 1-51 and 102+ print messages; 52-90 are game
@@ -712,8 +690,19 @@ static int ExecuteOpcode(int op, LineState *line)
             should_look_in_transcript = 0;
             break;
         case OP_DEC_COUNTER:
-            if (CurrentCounter >= 1)
-                CurrentCounter--;
+            /* No test and no floor, as in the original interpreters:
+               decrementing 0 gives -1, -2 and so on. Scott Adams' TRS-80
+               interpreter (ADVENTURE 8.2) has a plain dec hl, and so have
+               Bruce Hansen's TRS-80 driver and Brian Howarth's Spectrum
+               interpreters. Games depend on it: Marooned decrements an
+               idle counter of 0 on its second turn and crashes the plane
+               unless that makes -1, Robin of Sherwood tests an idle
+               counter for 0 where it means its night timer, and the mud
+               timer of Ten Little Indians is never started.
+               (The C64 Mysterious Adventures only decrement the low byte,
+               so 0 becomes 255 there. That is not imitated: all it does in
+               the games is repeat a message in Feasibility Experiment.) */
+            CurrentCounter--;
             ACT_DEBUG(
                         "decrementing current counter. Current counter is now %d.\n",
                         CurrentCounter);
@@ -736,10 +725,6 @@ static int ExecuteOpcode(int op, LineState *line)
             break;
         case OP_SUB_COUNTER:
             CurrentCounter -= NextParam(line);
-            if (CurrentCounter < -1)
-                CurrentCounter = -1;
-            /* Note: This seems to be needed. I don't yet
-             know if there is a maximum value to limit too */
             break;
         case OP_PRINT_NOUN:
             PrintNoun();
@@ -883,15 +868,15 @@ static ExplicitResultType RunActionTable(int vb, int no, int *found_match)
 
         ct++;
 
-        // clang-format off
-        /* Previously this did not check ct against
-         * GameHeader.NumActions and would read past the end of
+        /* clang-format off */
+        /* Without this check of ct against
+         * GameHeader.NumActions, this would read past the end of
          * Actions.  I don't know what should happen on the last
          * action, but doing nothing is better than reading one
          * past the end.
          * --Chris
          */
-        // clang-format on
+        /* clang-format on */
 
         if (ct <= GameHeader.NumActions && Actions[ct].Vocab != 0)
             doagain = 0;
@@ -965,11 +950,7 @@ static void TakeOrDrop(int vb, int no, int dark)
         item = CurrentCommand->item;
         /* The ALL chain is built when the line is parsed, so an action
            that ran earlier in the chain may have moved this item since.
-           Skip just this node and let the chain go on to the next one.
-           (The old loop advanced CurrentCommand without re-reading
-           item, so its test could never change: a single moved item
-           fast-forwarded to LASTALL and silently discarded the whole
-           rest of the ALL chain.) */
+           Skip just this node and let the chain go on to the next one. */
         if (Items[item].Location != TakeOrDropSource(vb))
             return;
     }
@@ -983,7 +964,7 @@ static void TakeOrDrop(int vb, int no, int dark)
 /* Main action dispatch: process player input (verb/noun pair) or
  implicit actions (vb=0).
 
- Handles movement (GO + direction), game-specific examine actions,
+ Handles movement (GO + direction), close-ups on EXAMINE,
  the action table scan, and built-in TAKE/DROP with auto-matching.
 
  For TI-99/4A games, delegates to the TI-specific action handler. */
