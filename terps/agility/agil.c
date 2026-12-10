@@ -497,6 +497,83 @@ static void parse_loop(void)
 static long rm_start_size;
 static char memstr[100];
 
+#ifdef QUENGLE
+/* quengle: autosave, the game state as SAVE writes it (getstate), to /autosave/agility.sav at each prompt. a continue
+   puts it back after the game is set up; the host replays the screen, so no intro, title or look, and no prompt
+   printed again (its replay ends with one) */
+#include "glk.h"
+#include "glkstart.h"
+
+extern long state_size; /* savegame.c */
+static rbool quengle_resuming=0, quengle_resumed=0;
+
+static frefid_t quengle_autosave_ref(void)
+{
+  return glkunix_fileref_create_by_name_uncleaned(fileusage_SavedGame|fileusage_BinaryMode,
+						  "/autosave/agility.sav",0);
+}
+
+static rbool quengle_has_autosave(void)
+{
+  frefid_t fref=quengle_autosave_ref();
+  rbool exists=fref!=NULL && glk_fileref_does_file_exist(fref);
+  if (fref!=NULL) glk_fileref_destroy(fref);
+  return exists;
+}
+
+static void quengle_autosave(void)
+{
+  uchar *gs;
+  long size;
+  frefid_t fref;
+  strid_t str;
+
+  rm_trap=0;
+  gs=getstate(NULL);
+  rm_trap=1;
+  if (gs==NULL) return;
+  size=gs[0]+(((long)gs[1])<<8)+(((long)gs[2])<<16)+(((long)gs[3])<<24);
+  fref=quengle_autosave_ref();
+  if (fref!=NULL) {
+    str=glk_stream_open_file(fref,filemode_Write,0);
+    glk_fileref_destroy(fref);
+    if (str!=NULL) {
+      glk_put_buffer_stream(str,(char*)gs,(glui32)size);
+      glk_stream_close(str,NULL);
+    }
+  }
+  rfree(gs);
+}
+
+/* 1 when the autosave fit this game and was put back */
+static rbool quengle_restore(void)
+{
+  frefid_t fref=quengle_autosave_ref();
+  strid_t str;
+  uchar head[6];
+  uchar *gs;
+  long size;
+
+  if (fref==NULL) return 0;
+  str=glk_fileref_does_file_exist(fref) ? glk_stream_open_file(fref,filemode_Read,0) : NULL;
+  glk_fileref_destroy(fref);
+  if (str==NULL) return 0;
+  if (glk_get_buffer_stream(str,(char*)head,6)!=6) {glk_stream_close(str,NULL);return 0;}
+  size=head[0]+(((long)head[1])<<8)+(((long)head[2])<<16)+(((long)head[3])<<24);
+  /* another game's (or version's): putstate would ask about it. ignored, the game starts afresh */
+  if (size!=state_size || head[4]+(((long)head[5])<<8)!=game_sig) {glk_stream_close(str,NULL);return 0;}
+  gs=rmalloc(size);
+  memcpy(gs,head,6);
+  if ((long)glk_get_buffer_stream(str,(char*)gs+6,(glui32)(size-6))!=size-6) {
+    glk_stream_close(str,NULL);rfree(gs);return 0;
+  }
+  glk_stream_close(str,NULL);
+  putstate(gs);
+  rfree(gs);
+  return 1;
+}
+#endif
+
 static void mainloop(void)
 {
   char *s;
@@ -514,6 +591,11 @@ static void mainloop(void)
       rm_size=0;  /* Reset it to zero */
       rm_freesize=get_rm_freesize();
       if (!menu_mode) {
+#ifdef QUENGLE
+	quengle_autosave();
+	if (quengle_resumed) quengle_resumed=0;
+	else
+#endif
 	prompt_out(1);
 	s=agt_readline(0);
 	if (!doing_restore) tokenise(s);   /* Tokenizes into input */
@@ -845,6 +927,13 @@ static fc_type setup_game(fc_type fc)
     set_test_mode(fc);
   start_interface(fc);
   fontcmd(2,0);   /* Set initial font */
+#ifdef QUENGLE
+  quengle_resuming=quengle_has_autosave();
+  if (quengle_resuming) {
+    have_ins=0;
+    close_ins_file();
+  } else {
+#endif
   if (intro_first && intro_ptr.size>0) {
     agt_clrscr();
     print_descr(intro_ptr,1);
@@ -871,6 +960,9 @@ static fc_type setup_game(fc_type fc)
     wait_return();
     agt_clrscr();
   }
+#ifdef QUENGLE
+  }
+#endif
   if (maxroom<first_room) {close_game();exit(EXIT_SUCCESS);}
   set_statline();
   if (can_save==0) {
@@ -879,6 +971,13 @@ static fc_type setup_game(fc_type fc)
   else if (undo_state==NULL) 
     writeln("[Insufficiant memory to support UNDO]");
   do_look=do_autoverb=1;
+#ifdef QUENGLE
+  if (quengle_resuming && quengle_restore()) {
+    quengle_resumed=1;
+    do_look=do_autoverb=0;
+    set_statline();
+  } else
+#endif
   newroom();  
   rm_acct=1; /* Turn on memory allocation accounting */
   return fc;

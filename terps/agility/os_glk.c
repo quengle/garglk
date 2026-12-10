@@ -5795,7 +5795,34 @@ gagt_confirm (const char *prompt)
  * glkunix_fileref_get_filename() instead, and opens a file the highly
  * portable way, but still with a Glkily nice prompt dialog.
  */
-#ifdef GLK_ANSI_ONLY
+#ifdef QUENGLE
+/*
+ * quengle: emglken has no file descriptors to dup: the file comes from
+ * Glk's prompt (the host's dialog), as a stdio stream over the Glk stream
+ * (quengle_glk_file, from the build's stdio shim).
+ */
+static genfile
+gagt_get_user_file (glui32 usage, glui32 fmode, const char *fdtype)
+{
+  frefid_t fileref;
+  genfile retfile;
+  assert (fdtype);
+
+  fileref = glk_fileref_create_by_prompt (usage, fmode, 0);
+  if (!fileref)
+    return badfile (fSAV);
+  if (fmode == filemode_Read && !glk_fileref_does_file_exist (fileref))
+    {
+      glk_fileref_destroy (fileref);
+      return badfile (fSAV);
+    }
+  retfile = quengle_glk_file (fileref, fmode == filemode_Read ? "rb" : "wb");
+  glk_fileref_destroy (fileref);
+  return retfile ? retfile : badfile (fSAV);
+}
+#endif
+
+#if defined(GLK_ANSI_ONLY) && !defined(QUENGLE)
 static genfile
 gagt_get_user_file (glui32 usage, glui32 fmode, const char *fdtype)
 {
@@ -5873,7 +5900,7 @@ gagt_get_user_file (glui32 usage, glui32 fmode, const char *fdtype)
 }
 #endif
 
-#ifndef GLK_ANSI_ONLY
+#if !defined(GLK_ANSI_ONLY) && !defined(QUENGLE)
 static genfile
 gagt_get_user_file (glui32 usage, glui32 fmode, const char *fdtype)
 {
