@@ -355,6 +355,13 @@ void SelectSystemMessages(void)
     }
 }
 
+#ifdef QUENGLE
+/* quengle: continuing from the autosave (scott_meta.c): no title screen or banner (the host replays the screen),
+   and the first turn's automatic actions already ran before the save */
+int quengle_resumed = 0;
+int quengle_resuming = 0;
+#endif
+
 /* Detect the game format, load its database, show the title screen
    and set up the display style and windows the game wants. */
 void SetUpGame(void)
@@ -371,9 +378,18 @@ void SetUpGame(void)
 
     ApplyForcedStyle();
 
+#ifdef QUENGLE
+    if (quengle_resuming) {
+        /* nothing shown before the game proper */
+    } else
+#endif
     if (ZXLoadingScreen != NULL && Game->type != US_VARIANT)
         DrawZXTitleImage();
 
+#ifdef QUENGLE
+    if (quengle_resuming) {
+    } else
+#endif
     if (title_screen != NULL && CurrentGame != RETURN_TO_PIRATES_ISLE) {
         if (split_screen)
             PrintTitleScreenGrid();
@@ -389,7 +405,11 @@ void SetUpGame(void)
         TopHeight = DEFAULT_STATUS_HEIGHT;
     }
 
-    if (game_type == TI994A) {
+    if (game_type == TI994A
+#ifdef QUENGLE
+        && !quengle_resuming
+#endif
+    ) {
         Display(Bottom, "In this adventure, you may abbreviate any word \
 by typing its first %d letters, and directions by typing \
 one letter.\n\nDo you want to restore previously saved game?\n",
@@ -420,7 +440,11 @@ one letter.\n\nDo you want to restore previously saved game?\n",
         }
     }
 
-    if (game_type == SCOTTFREE)
+    if (game_type == SCOTTFREE
+#ifdef QUENGLE
+        && !quengle_resuming
+#endif
+    )
         Output("\
 Scott Free, A Scott Adams game driver in C.\n\
 Release 1.14, (c) 1993,1994,1995 Swansea University Computer Society.\n\
@@ -440,6 +464,11 @@ void PlayTurn(void)
 
     /* Run implicit (automatic) actions — these have vocab 0 and
        fire based on random chance or game state, not player input */
+#ifdef QUENGLE
+    if (quengle_resumed) {
+        /* they ran before the autosave was taken */
+    } else
+#endif
     if (!StopTime)
         PerformActions(0, 0);
     /* Refresh the room description (skip during TAKE ALL / DROP ALL) */

@@ -192,6 +192,13 @@ struct Command;
 extern struct Command *CurrentCommand;
 extern strid_t Transcript;
 extern int JustStarted;
+#ifdef QUENGLE
+extern int quengle_resumed;
+extern int quengle_resuming;
+int QuengleHasAutosave(void);
+void QuengleAutosave(void);
+int QuengleRestoreAutosave(void);
+#endif
 extern int should_restart;
 
 GLK_ATTRIBUTE_NORETURN void CleanupAndExit(void);

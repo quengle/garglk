@@ -183,6 +183,9 @@ void glk_main(void)
         Fatal("No game provided");
 
     SelectSystemMessages();
+#ifdef QUENGLE
+    quengle_resuming = QuengleHasAutosave();
+#endif
     SetUpGame();
 
     /* Not only for Spatterlight's preferences: this is also where the
@@ -196,6 +199,10 @@ void glk_main(void)
     set_erkyrath_random(0);
 
     InitialState = SaveCurrentState();
+#ifdef QUENGLE
+    if (quengle_resuming)
+        quengle_resumed = QuengleRestoreAutosave();
+#endif
 
     while (1) {
         glk_tick();
