@@ -23,6 +23,10 @@
 
 #include "uk_loader.h"
 #include "scott_game_info.h"
+#ifdef QUENGLE
+#include "scott_meta.h"
+#include "ti99_disk.h"
+#endif
 
 #define PACKED __attribute__((__packed__))
 
@@ -127,6 +131,42 @@ static int IsRTPICandidate(void)
 /* Entry point: try to identify and load a TI-99/4A Scott Adams game.
    First checks for the RTPI (Return to Pirate's Isle) disk format,
    then searches for the standard TI-99/4A header signature. */
+#ifdef QUENGLE
+#define MAX_TI99_GAMES 8
+
+static int PickTI99Game(int first, const char *bytes, int length)
+{
+    int offsets[MAX_TI99_GAMES] = { first };
+    int count = 1;
+    while (count < MAX_TI99_GAMES) {
+        size_t from = (size_t)offsets[count - 1] + 1;
+        int next = FindCode(entire_file + from, file_length - from, bytes, length);
+        if (next == -1)
+            break;
+        offsets[count++] = (int)from + next;
+    }
+    if (count == 1)
+        return first;
+    ti99_disk_file *files = TI99ReadDirectory(entire_file, file_length);
+    if (files == NULL)
+        return first;
+    /* one game per file: the signature found twice in one file is still one game */
+    const char *titles[MAX_TI99_GAMES];
+    int games = 0;
+    for (int i = 0; i < count; i++) {
+        const char *name = TI99FileAt(entire_file, file_length, files, (size_t)offsets[i]);
+        if (name == NULL || (games > 0 && strcmp(titles[games - 1], name) == 0))
+            continue;
+        titles[games] = name;
+        offsets[games++] = offsets[i];
+    }
+    int pick = games > 1 ? offsets[SelectGameFromMenu("This disk holds several games. Which would you like to play?",
+                                                       titles, games)] : first;
+    TI99FreeDirectory(files);
+    return pick;
+}
+#endif
+
 GameIDType DetectTI994A(void)
 {
     if (IsRTPICandidate()) {
@@ -153,6 +193,11 @@ GameIDType DetectTI994A(void)
     for (size_t i = 0; i < sizeof signatures / sizeof signatures[0]; i++) {
         signature_offset = FindCode(entire_file, file_length, signatures[i].bytes, signatures[i].length);
         if (signature_offset != -1) {
+#ifdef QUENGLE
+            /* quengle: a disk with more than one game on it (savage island parts i and ii): a menu, by the names
+               of the files that hold them */
+            signature_offset = PickTI99Game(signature_offset, signatures[i].bytes, signatures[i].length);
+#endif
             file_baseline_offset = signature_offset - signatures[i].logical_offset;
             break;
         }
