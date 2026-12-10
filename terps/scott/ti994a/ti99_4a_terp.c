@@ -1,3 +1,10 @@
+/*
+ *	  This program is free software; you can redistribute it and/or
+ *	  modify it under the terms of the GNU General Public License
+ *	  as published by the Free Software Foundation; either version
+ *	  2 of the License, or (at your option) any later version.
+ */
+
 /* ti99_4a_terp.c — bytecode interpreter for TI-99/4A Scott Adams games.
  *
  * TI-99/4A adventures use a different bytecode encoding than the
@@ -19,10 +26,11 @@
 #include "glk.h"
 #include "scott.h"
 #include "scott_meta.h"
+#include "scott_opcodes.h"
 #include "scott_actions.h"
 #include "scott_display.h"
 
-#include "load_ti99_4a.h"
+#include "ti99_4a_loader.h"
 #include "ti99_4a_terp.h"
 
 /* Maps the TI-99/4A condition opcodes (TI99CND_CARRIED to
@@ -50,8 +58,8 @@ static const int ti99_conditions[] = {
     COND_MOVED,
 };
 
-/* Bytecode bytes 1-182 are "print message N" (modulo the range split
-   handled by EXTENDED_MSG_*); 183+ are conditions or commands. */
+/* Bytecode bytes 0-182 are "print message N"; 183+ are conditions or
+   commands. */
 #define MAX_MESSAGE_OPCODE  182
 
 /* Maximum nesting depth for TRY blocks before we give up. */
@@ -444,7 +452,11 @@ static ActionResultType PerformTI99Line(const uint8_t *action_line,
 /* Run all implicit (auto-run) actions once per turn.  Each action
    block is: byte 0 = probability (1–100), byte 1 = block length,
    bytes 2.. = bytecode.  A zero length marks the last block, which
-   is still a real action; a zero probability terminates the list. */
+   is still a real action.  A zero probability is not a terminator: the
+   cartridge (GPL >69AD..>69CE, with the block header read by >7532)
+   only ends the list at a zero length byte, and a block it does not
+   roll for is skipped, so a 0% block is a placeholder that is passed
+   over (fiad-staff has four, in the middle of the list). */
 void RunImplicitTI99Actions(void)
 {
     uint8_t *block = ti99_implicit_actions;
@@ -453,13 +465,10 @@ void RunImplicitTI99Actions(void)
         return;
 
     while (block + 1 < ti99_implicit_actions + ti99_implicit_extent) {
-        if (block[0] == 0)
-            break;
-
         /* Pass the end of the entire implicit buffer, not the end
            of this block — try-block fallbacks may cross block
            boundaries. */
-        if (RandomPercent(block[0]))
+        if (block[0] != 0 && RandomPercent(block[0]))
             PerformTI99Line(block + 2,
                 ti99_implicit_actions + ti99_implicit_extent);
 

@@ -1,4 +1,11 @@
 /*
+ *	  This program is free software; you can redistribute it and/or
+ *	  modify it under the terms of the GNU General Public License
+ *	  as published by the Free Software Foundation; either version
+ *	  2 of the License, or (at your option) any later version.
+ */
+
+/*
  *  scott_meta.c
  *  Part of ScottFree, an interpreter for adventures in Scott Adams format
  *
@@ -14,7 +21,7 @@
 
 #include "restore_state.h"
 
-#include "parser.h"
+#include "scott_parser.h"
 #include "scott.h"
 #include "scott_meta.h"
 #include "scott_actions.h"
@@ -117,14 +124,21 @@ static int ReadSavedGame(strid_t file, SavedState *s)
     s->CurrentLoc = Loc;
     s->LightTime = LightTime;
 
-    /* Backward compatibility */
+    /* DarkFlag is saved as a bit in BitFlags */
     if (DarkFlag)
         s->BitFlags |= (uint64_t)1 << DARKBIT;
+
+    /* The TI-99/4A cartridge restores the saved bytes as they are (GPL
+       >6981, a raw block LOAD) and never checks an item location against
+       the room count. CAVE1 and CAVE2 depend on that: a CAVE1 save has
+       items in rooms that the smaller CAVE2 database does not have. The
+       player's own room is still checked above. */
+    int max_item_room = CurrentGame == TI994A ? 255 : GameHeader.NumRooms;
 
     for (ct = 0; ct <= GameHeader.NumItems; ct++) {
         if (glk_get_line_stream(file, buf, sizeof buf) == 0
             || sscanf(buf, "%hd\n", &lo) != 1
-            || lo < 0 || (lo > GameHeader.NumRooms && lo != CARRIED))
+            || lo < 0 || (lo > max_item_room && lo != CARRIED))
             return 0;
         s->ItemLocations[ct] = (unsigned char)lo;
     }
@@ -381,8 +395,7 @@ int PerformExtraCommand(int extra_stop_time)
     case EXCEPT:
         /* A bare EXCEPT/BUT (not following ALL) is meaningless: drop the
            command chain and fall through to the "not handled" path so the
-           caller prints "I don't understand". Without this break it fell into
-           FLICKER and silently switched the flicker option on. */
+           caller prints "I don't understand". */
         FreeCommands();
         break;
     case FLICKER:

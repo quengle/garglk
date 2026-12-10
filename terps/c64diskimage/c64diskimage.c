@@ -10,9 +10,11 @@
  Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer in the documentation and/or other materials provided with the distribution.
  THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
- Cut down to a reader of whole files for Spatterlight: the write path, the
- file streams and the error info of the original are gone, and every track
- and sector link is checked before it is followed.
+ Little of the original code remains. It was rewritten for Spatterlight in
+ October 2026 as a reader of whole files: the write path, the file streams and
+ the error info are gone, and every track and sector link is checked before it
+ is followed. What it keeps is the outline, such as the disk geometry and some
+ of the function names, so the notice above stays.
  */
 
 #include "c64diskimage.h"
@@ -329,6 +331,41 @@ uint8_t *di_read_file_named(const DiskImage *di, const char *name,
     return NULL;
 }
 
+/* The length of the name of an entry, up to its padding or a NUL */
+static size_t name_length(const uint8_t *entry)
+{
+    const uint8_t *rawname = entry + ENTRY_NAME;
+    size_t len = 0;
+    while (len < NAME_LENGTH && rawname[len] != NAME_PAD && rawname[len] != 0)
+        len++;
+    return len;
+}
+
+uint8_t *di_read_file_number(const DiskImage *di, int number, size_t *length,
+    int *type)
+{
+    DirWalk walk;
+    const uint8_t *entry;
+    int count = 0;
+
+    *length = 0;
+    if (type != NULL)
+        *type = 0;
+    if (number < 0)
+        return NULL;
+    dir_start(&walk, di);
+    while ((entry = dir_next(&walk)) != NULL) {
+        if (name_length(entry) == 0)
+            continue;
+        if (count++ == number) {
+            if (type != NULL)
+                *type = entry[ENTRY_TYPE] & 7;
+            return read_entry(di, entry, length);
+        }
+    }
+    return NULL;
+}
+
 char **di_get_all_file_names(const DiskImage *di, int *numfiles)
 {
     DirWalk walk;
@@ -340,9 +377,7 @@ char **di_get_all_file_names(const DiskImage *di, int *numfiles)
     dir_start(&walk, di);
     while ((entry = dir_next(&walk)) != NULL) {
         const uint8_t *rawname = entry + ENTRY_NAME;
-        size_t len = 0;
-        while (len < NAME_LENGTH && rawname[len] != NAME_PAD && rawname[len] != 0)
-            len++;
+        size_t len = name_length(entry);
         if (len == 0)
             continue;
 

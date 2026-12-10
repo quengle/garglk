@@ -1,8 +1,15 @@
+/*
+ *	  This program is free software; you can redistribute it and/or
+ *	  modify it under the terms of the GNU General Public License
+ *	  as published by the Free Software Foundation; either version
+ *	  2 of the License, or (at your option) any later version.
+ */
+
 //
 //  gm_vector.h
 //
 //  Shared Apple II "Graphics Magician" (Penguin Software) vector primitives,
-//  used by both the Scott Adams SAGA renderer (scott/saga/apple2_vector_draw.c)
+//  used by both the Scott Adams SAGA renderer (scott/graphics/apple2_vector_draw.c)
 //  and the Comprehend renderer (comprehend/graphics_magician.cpp).
 //
 //  These two engines were reverse-engineered from different 6502 interpreters

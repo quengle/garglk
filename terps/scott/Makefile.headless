@@ -6,6 +6,10 @@
 # Andrew Plotkin's CheapGlk -- a stdio Glk library. The result, `scott_hl`,
 # reads commands from stdin and writes the transcript to stdout.
 #
+# Everything that is built goes into build/: the objects into build/obj and
+# the binaries beside them. Each binary can be asked for by its bare name
+# (`make -f Makefile.headless scott_format_probe`).
+#
 # Graphics degrade gracefully: CheapGlk refuses the wintype_Graphics window, so
 # Graphics stays NULL and the drawing code becomes a no-op. Text, parser and
 # action-table behaviour are unaffected, which is what the regression tests
@@ -13,7 +17,7 @@
 #
 # Usage:
 #   make -f Makefile.headless
-#   printf 'north\nquit\n' | ./scott_hl "/path/to/Seas of Blood.z80"
+#   printf 'north\nquit\n' | build/scott_hl "/path/to/Seas of Blood.z80"
 
 CHEAPGLK_DIR := ../cheapglk
 COMMON_DIR   := ../common_utils
@@ -25,19 +29,17 @@ C64DISK_DIR  := ../c64diskimage
 UNP64_DIR    := ../unp64
 TAYLOR_DIR   := ../taylor
 ZXSCREEN_DIR := ../common_zxscreen
-OBJDIR       := headless_obj
+BIN          := build
+OBJDIR       := $(BIN)/obj
 
-# make predefines CC and CXX, so "?=" would never take effect.
+# make predefines CC, so "?=" would never take effect.
 ifeq ($(origin CC),default)
 CC := clang
-endif
-ifeq ($(origin CXX),default)
-CXX := clang++
 endif
 
 # -I$(CHEAPGLK_DIR) comes first so glk.h / glkstart.h resolve to CheapGlk's
 # headers rather than glkimp's.
-COMMON_INC := -I. -Itest -Iai_uk -Isaga -Iti994a -I$(CHEAPGLK_DIR) -I$(COMMON_DIR) \
+COMMON_INC := -I. -Itest -Iloaders -Icontainers -Igraphics -Igames -Iti994a -I$(CHEAPGLK_DIR) -I$(COMMON_DIR) \
               -I$(SAGADRAW_DIR) -I$(AIUKGFX_DIR) -I$(Z80_DIR) -I$(READWOZ_DIR) \
               -I$(C64DISK_DIR) -I$(UNP64_DIR) -I$(TAYLOR_DIR) -I$(ZXSCREEN_DIR)
 DEPFLAGS   := -MMD -MP
@@ -48,7 +50,8 @@ CFLAGS     := -O0 -g -Wall \
 # are thrown by timer and key events, which CheapGlk does not have, and the
 # command scripts for the game (test/scripts) were written with it.
 
-SRCS := $(wildcard *.c) $(wildcard ai_uk/*.c) $(wildcard saga/*.c) \
+SRCS := $(wildcard *.c) $(wildcard loaders/*.c) $(wildcard containers/*.c) \
+        $(wildcard graphics/*.c) $(wildcard games/*.c) \
         $(wildcard ti994a/*.c) \
         $(wildcard $(COMMON_DIR)/*.c) $(wildcard $(SAGADRAW_DIR)/*.c) \
         $(AIUKGFX_DIR)/irmak.c $(AIUKGFX_DIR)/aiukpalette.c \
@@ -58,27 +61,28 @@ SRCS := $(wildcard *.c) $(wildcard ai_uk/*.c) $(wildcard saga/*.c) \
         test/headless_stubs.c test/old_random.c
 
 OBJS := $(patsubst %.c,$(OBJDIR)/%.o,$(notdir $(SRCS)))
-VPATH := .:ai_uk:saga:ti994a:test:$(COMMON_DIR):$(SAGADRAW_DIR):$(AIUKGFX_DIR):$(Z80_DIR):$(READWOZ_DIR):$(C64DISK_DIR):$(ZXSCREEN_DIR)
+VPATH := .:loaders:containers:graphics:games:ti994a:test:$(COMMON_DIR):$(SAGADRAW_DIR):$(AIUKGFX_DIR):$(Z80_DIR):$(READWOZ_DIR):$(C64DISK_DIR):$(ZXSCREEN_DIR)
 
-CXX_SRCS := $(wildcard $(UNP64_DIR)/*.cpp) $(wildcard $(UNP64_DIR)/scanners/*.cpp)
-CXX_OBJS := $(patsubst %.cpp,$(OBJDIR)/%.o,$(notdir $(CXX_SRCS)))
-CXXFLAGS := -O0 -g -w $(COMMON_INC) $(DEPFLAGS)
+UNP64_SRCS   := $(wildcard $(UNP64_DIR)/*.c) $(wildcard $(UNP64_DIR)/scanners/*.c)
+UNP64_OBJS   := $(patsubst %.c,$(OBJDIR)/%.o,$(notdir $(UNP64_SRCS)))
+UNP64_CFLAGS := -O0 -g -w $(COMMON_INC) $(DEPFLAGS)
 
 CHEAPGLK_LIB := $(CHEAPGLK_DIR)/libcheapglk.a
 
-scott_hl: $(OBJS) $(CXX_OBJS) $(CHEAPGLK_LIB)
-	$(CXX) $(LDFLAGS) -o $@ $(OBJS) $(CXX_OBJS) $(CHEAPGLK_LIB) -lz
+scott_hl: $(BIN)/scott_hl
+$(BIN)/scott_hl: $(OBJS) $(UNP64_OBJS) $(CHEAPGLK_LIB)
+	$(CC) $(LDFLAGS) -o $@ $(OBJS) $(UNP64_OBJS) $(CHEAPGLK_LIB) -lz
 
-$(OBJDIR)/%.o: $(UNP64_DIR)/%.cpp | $(OBJDIR)
-	$(CXX) $(CXXFLAGS) -c $< -o $@
-$(OBJDIR)/%.o: $(UNP64_DIR)/scanners/%.cpp | $(OBJDIR)
-	$(CXX) $(CXXFLAGS) -c $< -o $@
+$(OBJDIR)/%.o: $(UNP64_DIR)/%.c | $(OBJDIR)
+	$(CC) $(UNP64_CFLAGS) -c $< -o $@
+$(OBJDIR)/%.o: $(UNP64_DIR)/scanners/%.c | $(OBJDIR)
+	$(CC) $(UNP64_CFLAGS) -c $< -o $@
 
 $(CHEAPGLK_LIB):
 	$(MAKE) -C $(CHEAPGLK_DIR)
 
 $(OBJDIR):
-	mkdir -p $(OBJDIR)
+	mkdir -p $(OBJDIR) $(BIN)
 
 $(OBJDIR)/%.o: %.c | $(OBJDIR)
 	$(CC) $(CFLAGS) -c $< -o $@
@@ -90,20 +94,27 @@ $(OBJDIR)/randomness.o: $(COMMON_DIR)/randomness.c | $(OBJDIR)
 	    -Dset_erkyrath_random=xo_set_erkyrath_random -c $< -o $@
 
 # Focused reproducer for the death-room bug (compressed-room off-by-one): it
-# needs its own glk_main, so scott.c is compiled a second time with the real one
+# needs its own glk_main, so scott_main.c is compiled a second time with the real one
 # renamed out of the way. Takes a game file, jumps the player into the death
 # room and calls Look(); see test/death_test.c for the ASan invocation.
-$(OBJDIR)/scott_deathmain.o: scott.c | $(OBJDIR)
+$(OBJDIR)/scott_deathmain.o: scott_main.c | $(OBJDIR)
 	$(CC) $(CFLAGS) -Dglk_main=scott_real_glk_main -c $< -o $@
 
 # A tool with its own glk_main: $(call TOOL,binary,object with the main)
-TOOL_OBJS := $(filter-out $(OBJDIR)/scott.o,$(OBJS)) $(OBJDIR)/scott_deathmain.o
+TOOL_OBJS := $(filter-out $(OBJDIR)/scott_main.o,$(OBJS)) $(OBJDIR)/scott_deathmain.o
 define TOOL
-$(1): $$(TOOL_OBJS) $$(OBJDIR)/$(2).o $$(CXX_OBJS) $$(CHEAPGLK_LIB)
-	$$(CXX) $$(LDFLAGS) -o $$@ $$(TOOL_OBJS) $$(OBJDIR)/$(2).o $$(CXX_OBJS) $$(CHEAPGLK_LIB) -lz
+.PHONY: $(1)
+$(1): $$(BIN)/$(1)
+$$(BIN)/$(1): $$(TOOL_OBJS) $$(OBJDIR)/$(2).o $$(UNP64_OBJS) $$(CHEAPGLK_LIB)
+	$$(CC) $$(LDFLAGS) -o $$@ $$(TOOL_OBJS) $$(OBJDIR)/$(2).o $$(UNP64_OBJS) $$(CHEAPGLK_LIB) -lz
 endef
 
 $(eval $(call TOOL,scott_death_test,death_test))
+
+# Regression test for the crash on resizing during a multi-game disk's menu:
+# Updates() before any database is loaded. Needs no game file; see
+# test/resize_test.c.
+$(eval $(call TOOL,scott_resize_test,resize_test))
 
 # Regression tests. test/headless_stubs.c forces the engine's determinism mode,
 # so the RNG-driven events (Adventureland's chiggers and bees) replay the same
@@ -114,30 +125,31 @@ $(eval $(call TOOL,scott_death_test,death_test))
 UITESTS := ../../UITests/Supporting Files
 NOISE   := grep -v 'Glk library error'
 
-check: scott_hl
+check: scott_hl scott_resize_test
+	@echo "--- test/resize_test.c: resize event during the game menu, before a game is loaded"
+	@$(BIN)/scott_resize_test 2>&1 | grep -q 'resize_test: survived' && echo "    ok"
 	@echo "--- test/regression.dat: TAKE ALL chain, last-dictionary-word noun, Mr./Dr. tokenizer"
-	@printf 'take all\ninv\ncall dr.\ndr. medal\n' | ./scott_hl test/regression.dat 2>/dev/null \
+	@printf 'take all\ninv\ncall dr.\ndr. medal\n' | $(BIN)/scott_hl test/regression.dat 2>/dev/null \
 	    | $(NOISE) > $(OBJDIR)/regression.out
 	@diff -u test/regression_expected.txt $(OBJDIR)/regression.out && echo "    ok"
 	@for s in all chain it words; do \
 	    echo "--- test/parser/$$s.txt: see test/README.md"; \
-	    SCOTT_SCRIPT_KEYS=1 ./scott_hl test/parser/parser.dat < test/parser/$$s.txt 2>/dev/null \
+	    SCOTT_SCRIPT_KEYS=1 $(BIN)/scott_hl test/parser/parser.dat < test/parser/$$s.txt 2>/dev/null \
 	        | $(NOISE) > $(OBJDIR)/parser-$$s.out; \
 	    diff -u test/parser/expected/$$s.txt $(OBJDIR)/parser-$$s.out && echo "    ok" || exit 1; \
 	done
 	@echo "--- adv01.dat: full Adventureland walkthrough (157 commands, wins 13/13)"
-	@./scott_hl "$(UITESTS)/Games/adv01.dat" < "$(UITESTS)/Command scripts/ScottFree command script.txt" \
+	@$(BIN)/scott_hl "$(UITESTS)/Games/adv01.dat" < "$(UITESTS)/Command scripts/ScottFree command script.txt" \
 	    2>/dev/null | $(NOISE) > $(OBJDIR)/adv01.out
 	@diff -u test/adv01_expected.txt $(OBJDIR)/adv01.out && echo "    ok"
 	@echo "PASS"
 
 clean:
-	rm -rf $(OBJDIR) scott_hl scott_death_test scott_all_audit scott_format_probe \
-	    scott_cond_audit
+	rm -rf $(OBJDIR) $(BIN)
 
-.PHONY: clean check
+.PHONY: clean check scott_hl
 
--include $(OBJS:.o=.d) $(CXX_OBJS:.o=.d) $(wildcard $(OBJDIR)/*.d)
+-include $(OBJS:.o=.d) $(UNP64_OBJS:.o=.d) $(wildcard $(OBJDIR)/*.d)
 
 # Audit tool (not part of `check`): reports actions that can relocate an
 # ALL-eligible item while a TAKE ALL / DROP ALL chain is running -- i.e. whether
@@ -147,6 +159,10 @@ $(eval $(call TOOL,scott_all_audit,all_audit))
 # Audit tool (not part of `check`): reports conditions and opcode parameters
 # that name an item, room or bit flag the game does not have.
 $(eval $(call TOOL,scott_cond_audit,cond_audit))
+
+# Decoded dump of a game's rooms, items, words, messages and actions, for
+# working out walkthroughs (test/game_dump.c).
+$(eval $(call TOOL,scott_game_dump,game_dump))
 
 # Loader fingerprint tool for the disk and tape image format tests
 # (test/formats/README.md): DetectGame() on one file, then a CRC of every table
