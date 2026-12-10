@@ -2623,6 +2623,10 @@ static void LoadGameFile(void)
      3. Get player input
      4. Run explicit (player-command) actions
      5. Report errors if no action matched */
+#ifdef QUENGLE
+int quengle_resumed = 0;
+#endif
+
 void glk_main(void)
 {
     if (game_file == NULL)
@@ -2650,11 +2654,22 @@ void glk_main(void)
 #endif
     set_erkyrath_random(0);
 
+#ifdef QUENGLE
+    /* quengle: a continue shows no title (the host replays the screen), only opens the windows the title leaves */
+    int quengle_resuming = QuengleHasAutosave();
+    if (quengle_resuming)
+        DisplayInit();
+    else
+#endif
     DrawTitleImage();
     UpdateSettings();
 
     InitAnimationBuffer();
     InitialState = SaveCurrentState();
+#ifdef QUENGLE
+    if (quengle_resuming && QuengleRestoreAutosave())
+        quengle_resumed = 1;
+#endif
 
     /* Main game loop */
     while (1) {

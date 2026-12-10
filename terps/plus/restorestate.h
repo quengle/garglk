@@ -52,4 +52,12 @@ void SaveGame(void);
 /* Go back to InitialState and clear the text */
 void RestartGame(void);
 
+#ifdef QUENGLE
+int QuengleHasAutosave(void);
+void QuengleAutosave(void);
+int QuengleRestoreAutosave(void);
+/* set by a continue: the prompt is on screen already (the host's replay) */
+extern int quengle_resumed;
+#endif
+
 #endif /* restorestate_h */

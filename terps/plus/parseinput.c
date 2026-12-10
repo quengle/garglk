@@ -21,6 +21,9 @@
 #include "loaddatabase.h"
 #include "dumpactions.h"
 #include "parseinput.h"
+#ifdef QUENGLE
+#include "restorestate.h"
+#endif
 
 typedef enum {
     WORD_NOT_FOUND,
@@ -88,6 +91,39 @@ int CompareUpToHashSign(const char *word1, const char *word2)
 /* Prompt the player for a single-character yes/no answer. Loops until
    a valid response is given. Returns 1 for yes, 0 for no. The expected
    characters are taken from the localised system messages. */
+#ifdef QUENGLE
+/* quengle: a line's first letter. a single-key wait has nothing to type into on an ipad without a keyboard: a tap,
+   or the key bar's return, sends return ("answer yes or no" forever). a line gets the keyboard: "yes", "y", "No"
+   all do */
+int YesOrNo(void)
+{
+    const char y = tolower((unsigned char)sys[YES][0]);
+    const char n = tolower((unsigned char)sys[NO][0]);
+    char buf[64];
+    event_t ev;
+
+    for (;;) {
+        glk_request_line_event(Bottom, buf, sizeof buf - 1, 0);
+        do {
+            glk_select(&ev);
+            if (ev.type != evtype_LineInput)
+                Updates(ev);
+        } while (ev.type != evtype_LineInput);
+        char reply = 0;
+        for (glui32 i = 0; i < ev.val1; i++)
+            if ((unsigned char)buf[i] > ' ') {
+                reply = tolower((unsigned char)buf[i]);
+                break;
+            }
+        lastwasnewline = 1;
+        if (reply == y)
+            return 1;
+        if (reply == n)
+            return 0;
+        Output(sys[ANSWER_YES_OR_NO]);
+    }
+}
+#else
 int YesOrNo(void)
 {
     glk_request_char_event(Bottom);
@@ -117,6 +153,7 @@ int YesOrNo(void)
     lastwasnewline = 1;
     return (result == 1);
 }
+#endif
 
 /* The most items we will ask about when disambiguating a noun */
 #define MAX_HASH_MATCHES 10
@@ -779,6 +816,14 @@ static void LineInput(void)
     FreeInputWords();
 
     for (;;) {
+#ifdef QUENGLE
+        /* quengle: the state as it stands at the prompt. a continue starts here, and its screen (replayed by the
+           host) already ends with the prompt */
+        QuengleAutosave();
+        if (quengle_resumed)
+            quengle_resumed = 0;
+        else
+#endif
         Display(Bottom, "\n\n%s, %s", Messages[ProtagonistString], sys[WHAT_NOW]);
         glk_request_line_event(Bottom, buf, (glui32)(sizeof buf - 1), 0);
 
