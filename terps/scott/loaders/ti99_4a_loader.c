@@ -108,6 +108,12 @@ static int IsRTPICandidate(void)
 {
     if (file_length == 0x755f || file_length == 0x5e5c)
         return 1;
+#ifdef QUENGLE
+    /* quengle: any zip (an .rpk, a .cart): the zip loader looks for the cartridge's roms by name, and a zip without
+       them falls through to the other formats. dumps come packed in more ways than the two sizes above */
+    if (file_length > 4 && !memcmp(entire_file, "PK\x03\x04", 4))
+        return 1;
+#endif
     if (file_length == 0x2d000
         && (!memcmp(entire_file, "PIRATE", 6)
             || !memcmp(entire_file, "RTNPIRAT", 8)))
