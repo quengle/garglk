@@ -62,9 +62,17 @@ SavedState *SaveCurrentState(void)
 
 /* Give up loading a saved game: close the file, tell the player, and go
    back to the state we were in before we began reading it. */
+#ifdef QUENGLE
+/* quengle: an autosave that doesn't fit is dropped without a word */
+static int quengle_quiet_restore = 0;
+#endif
+
 static void RecoverFromBadRestore(SavedState *state, strid_t file)
 {
     glk_stream_close(file, NULL);
+#ifdef QUENGLE
+    if (!quengle_quiet_restore)
+#endif
     SystemMessage(BAD_DATA);
     RestoreState(state);
     free(state);
@@ -180,22 +188,11 @@ void RamLoad(void)
     SaveUndo();
 }
 
-void SaveGame(void)
+/* The game's state, as a saved game file holds it */
+static void WriteSavedGame(strid_t file)
 {
-    strid_t file;
-    frefid_t ref;
     int ct, dummy = 0;
     char buf[128];
-
-    ref = glk_fileref_create_by_prompt(fileusage_TextMode | fileusage_SavedGame,
-        filemode_Write, 0);
-    if (ref == NULL)
-        return;
-
-    file = glk_stream_open_file(ref, filemode_Write, 0);
-    glk_fileref_destroy(ref);
-    if (file == NULL)
-        return;
 
     for (ct = 0; ct < NUM_COUNTERS; ct++) {
         snprintf(buf, sizeof buf, "%d\n", Counters[ct]);
@@ -216,6 +213,24 @@ void SaveGame(void)
         snprintf(buf, sizeof buf, "%d %d %d %d %d %d %d\n", e[0], e[1], e[2], e[3], e[4], e[5], e[6]);
         glk_put_string_stream(file, buf);
     }
+}
+
+void SaveGame(void)
+{
+    strid_t file;
+    frefid_t ref;
+
+    ref = glk_fileref_create_by_prompt(fileusage_TextMode | fileusage_SavedGame,
+        filemode_Write, 0);
+    if (ref == NULL)
+        return;
+
+    file = glk_stream_open_file(ref, filemode_Write, 0);
+    glk_fileref_destroy(ref);
+    if (file == NULL)
+        return;
+
+    WriteSavedGame(file);
 
     /* Glk reports no write errors, so there is nothing to check here */
     glk_stream_close(file, NULL);
@@ -230,23 +245,13 @@ static int ReadSaveLine(strid_t file, char *buf, glui32 size)
     return glk_get_line_stream(file, buf, size) != 0;
 }
 
-int LoadGame(void)
+/* Reads a saved game file and closes it. 1 if it was loaded; a bad file
+   leaves the game as it was */
+static int ReadSavedGame(strid_t file)
 {
-    strid_t file;
-    frefid_t ref;
     char buf[128];
     int ct = 0, dummy;
     short lo;
-
-    ref = glk_fileref_create_by_prompt(fileusage_TextMode | fileusage_SavedGame,
-        filemode_Read, 0);
-    if (ref == NULL)
-        return 0;
-
-    file = glk_stream_open_file(ref, filemode_Read, 0);
-    glk_fileref_destroy(ref);
-    if (file == NULL)
-        return 0;
 
     SavedState *state = SaveCurrentState();
 
@@ -337,6 +342,75 @@ int LoadGame(void)
 
     return 1;
 }
+
+int LoadGame(void)
+{
+    strid_t file;
+    frefid_t ref;
+
+    ref = glk_fileref_create_by_prompt(fileusage_TextMode | fileusage_SavedGame,
+        filemode_Read, 0);
+    if (ref == NULL)
+        return 0;
+
+    file = glk_stream_open_file(ref, filemode_Read, 0);
+    glk_fileref_destroy(ref);
+    if (file == NULL)
+        return 0;
+
+    return ReadSavedGame(file);
+}
+
+#ifdef QUENGLE
+/* quengle: autosave, in the save file's own format. written at each line
+   input (parseinput.c), read once at startup (plusmain.c). the screen comes
+   back from the host's replay */
+#include "glkstart.h"
+
+static strid_t QuengleAutosaveStream(glui32 mode)
+{
+    frefid_t fref = glkunix_fileref_create_by_name_uncleaned(fileusage_SavedGame | fileusage_TextMode,
+        "/autosave/plus.sav", 0);
+    strid_t s = NULL;
+    if (fref == NULL)
+        return NULL;
+    if (mode == filemode_Write || glk_fileref_does_file_exist(fref))
+        s = glk_stream_open_file(fref, mode, 0);
+    glk_fileref_destroy(fref);
+    return s;
+}
+
+int QuengleHasAutosave(void)
+{
+    frefid_t fref = glkunix_fileref_create_by_name_uncleaned(fileusage_SavedGame | fileusage_TextMode,
+        "/autosave/plus.sav", 0);
+    int exists = fref != NULL && glk_fileref_does_file_exist(fref);
+    if (fref != NULL)
+        glk_fileref_destroy(fref);
+    return exists;
+}
+
+void QuengleAutosave(void)
+{
+    strid_t file = QuengleAutosaveStream(filemode_Write);
+    if (file == NULL)
+        return;
+    WriteSavedGame(file);
+    glk_stream_close(file, NULL);
+}
+
+/* 1 when the autosave was read and applied */
+int QuengleRestoreAutosave(void)
+{
+    strid_t file = QuengleAutosaveStream(filemode_Read);
+    if (file == NULL)
+        return 0;
+    quengle_quiet_restore = 1;
+    int success = ReadSavedGame(file);
+    quengle_quiet_restore = 0;
+    return success;
+}
+#endif
 
 void RestartGame(void)
 {
