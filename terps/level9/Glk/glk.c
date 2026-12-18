@@ -88,7 +88,7 @@ static winid_t gln_main_window = NULL,
                gln_graphics_window = NULL;
 
 #ifdef QUENGLE
-/* quengle: os_readchar's key request, left standing between its 20 ms polls. cancelling and re-requesting it on
+/* quengle: os_readchar's key request, left standing between its 20 ms polls. canceling and re-requesting it on
    every poll had the display scroll to the input each time: menu games (adrian mole) couldn't be scrolled back */
 static int quengle_char_pending = 0;
 
