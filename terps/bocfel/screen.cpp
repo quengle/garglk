@@ -379,8 +379,30 @@ static std::optional<glui32> default_bg;
 // this can no longer be used for that purpose.
 static std::optional<glui32> full_window_width, full_window_height;
 
+#ifdef __EMSCRIPTEN__
+// Quengle: remglk-rs's own extension, a window's box in pixels.
+extern "C" void quengle_window_get_box(winid_t win, double *left, double *top, double *width, double *height);
+#endif
+
 static void find_window_size()
 {
+#ifdef __EMSCRIPTEN__
+    // Quengle: the root window's box is the screen, so ask rather than
+    // measure. A window opened over everything shrinks every other
+    // window to nothing for a moment, and a text grid shrunk to nothing
+    // loses its text (Glk throws away what falls outside a smaller
+    // grid). Before the first window there's nothing to disturb, and
+    // nothing to ask.
+    if (auto *root = glk_window_get_root(); root != nullptr) {
+        double w = 0, h = 0;
+        quengle_window_get_box(root, nullptr, nullptr, &w, &h);
+        if (w > 0 && h > 0) {
+            full_window_width = static_cast<glui32>(w);
+            full_window_height = static_cast<glui32>(h);
+            return;
+        }
+    }
+#endif
     auto gwin = glk_window_open(glk_window_get_root(), winmethod_Above | winmethod_Proportional | winmethod_NoBorder, 100, wintype_Graphics, 0);
     if (gwin != nullptr) {
         glui32 w, h;
@@ -626,6 +648,22 @@ static GraphicsWindow graphics_window(GraphicsWindow::Rocks {
     WindowRock::GraphicsLeftBorder,
     WindowRock::GraphicsRightBorder,
 });
+
+// Quengle: Arthur's pictures since window 2 was last cleared, as the game
+// asked for them. An arrange (the screen changing size: a window resized,
+// an on-screen keyboard coming or going) rebuilds the graphics window empty
+// at the new size, and Arthur only draws again at its next room change;
+// window_change() plays these back through draw_arthur(), which places
+// them for the new size.
+struct ArthurDraw {
+    uint16_t pic;
+    uint16_t x;
+    uint16_t y;
+};
+static std::vector<ArthurDraw> arthur_drawn;
+static bool replaying_arthur = false;
+
+static void replay_arthur_drawn();
 
 // Arthur, Shogun, and Zork Zero all have roughly the same layout, with
 // graphics on top and text on the bottom. Journey has a different
@@ -3669,6 +3707,7 @@ void zerase_window()
             place_arthur_map_text(false);
 #endif
             graphics_window.clear();
+            arthur_drawn.clear();
             if (arthurwin->id != nullptr) {
                 glk_window_clear(arthurwin->id);
             }
@@ -4235,6 +4274,9 @@ static void window_change()
     if (hack == Hack::ZorkZero) {
         zorkzero_refresh();
     }
+
+    // Arthur only redraws at a room change: its pictures as last drawn.
+    replay_arthur_drawn();
 #endif
 
     // Track the new size of the upper window. This has to come after
@@ -5953,6 +5995,38 @@ static bool draw_arthur(glui32 pic, glui32 w, glui32 h, glui32 x, glui32 y)
     return false;
 }
 
+// A picture draw_arthur() has just placed: kept, unless it's a replay. A
+// new kind of screen (the intro, the map, the banner) starts the list over.
+static void record_arthur_draw(GraphicsWindow::Type before, uint16_t pic, uint16_t x, uint16_t y)
+{
+    // The staffs are drawn by Bocfel along with room images, not here.
+    if (replaying_arthur || pic == 170 || pic == 171) {
+        return;
+    }
+
+    if (graphics_window.type() != before) {
+        arthur_drawn.clear();
+    }
+
+    arthur_drawn.push_back(ArthurDraw{pic, x, y});
+}
+
+static void replay_arthur_drawn()
+{
+    if (hack != Hack::Arthur || arthur_drawn.empty()) {
+        return;
+    }
+
+    replaying_arthur = true;
+    for (const auto &drawn : arthur_drawn) {
+        glui32 w, h;
+        if (glk_image_get_info(drawn.pic, &w, &h)) {
+            draw_arthur(drawn.pic, w, h, drawn.x, drawn.y);
+        }
+    }
+    replaying_arthur = false;
+}
+
 static bool draw_zorkzero(glui32 pic, glui32 w, glui32 h, double x, double y)
 {
     if (hack != Hack::ZorkZero) {
@@ -6099,8 +6173,13 @@ void zdraw_picture()
     // These functions take care of drawing in graphics windows; if they
     // fail to draw, assume a marginal image. These will also fail if V6
     // hacks are turned off, effectively making _all_ images marginal.
-    if (draw_arthur(pic, w, h, x, y) ||
-        draw_zorkzero(pic, w, h, x, y) ||
+    auto type_before = graphics_window.type();
+    if (draw_arthur(pic, w, h, x, y)) {
+        record_arthur_draw(type_before, pic, x, y);
+        return;
+    }
+
+    if (draw_zorkzero(pic, w, h, x, y) ||
         draw_journey(pic, w, h) ||
         draw_shogun(pic, w, h, x, y) ||
         draw_mysterious(pic, w, h)) {
@@ -7254,6 +7333,46 @@ void screen_read_lpal(IO &io, uint32_t size)
 #ifdef ZTERP_GLK_GRAPHICS
     if (size == 4) {
         current_palette = io.read32();
+    }
+#endif
+}
+
+// quengle: Arthur's pictures as drawn (arthur_drawn), so an arrange after
+// an autorestore puts them back too: the autorestore itself draws nothing
+// through draw_arthur() (the page replays the pictures)
+IFF::TypeID screen_write_lart(IO &io)
+{
+#ifdef ZTERP_GLK_GRAPHICS
+    if (hack == Hack::Arthur && !arthur_drawn.empty()) {
+        io.write32(arthur_drawn.size());
+        for (const auto &drawn : arthur_drawn) {
+            io.write16(drawn.pic);
+            io.write16(drawn.x);
+            io.write16(drawn.y);
+        }
+        return IFF::TypeID("LArt");
+    }
+#endif
+    return IFF::TypeID();
+}
+
+void screen_read_lart(IO &io, uint32_t size)
+{
+#ifdef ZTERP_GLK_GRAPHICS
+    static constexpr uint32_t entry_size = 6;
+    if (size < 4) {
+        return;
+    }
+    auto n = io.read32();
+    if (size != 4 + (n * entry_size)) {
+        return;
+    }
+    arthur_drawn.clear();
+    for (uint32_t i = 0; i < n; i++) {
+        auto pic = io.read16();
+        auto x = io.read16();
+        auto y = io.read16();
+        arthur_drawn.push_back(ArthurDraw{pic, x, y});
     }
 #endif
 }
