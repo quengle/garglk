@@ -379,8 +379,30 @@ static std::optional<glui32> default_bg;
 // this can no longer be used for that purpose.
 static std::optional<glui32> full_window_width, full_window_height;
 
+#ifdef __EMSCRIPTEN__
+// Quengle: remglk-rs's own extension, a window's box in pixels.
+extern "C" void quengle_window_get_box(winid_t win, double *left, double *top, double *width, double *height);
+#endif
+
 static void find_window_size()
 {
+#ifdef __EMSCRIPTEN__
+    // Quengle: the root window's box is the screen, so ask rather than
+    // measure. A window opened over everything shrinks every other
+    // window to nothing for a moment, and a text grid shrunk to nothing
+    // loses its text (Glk throws away what falls outside a smaller
+    // grid). Before the first window there's nothing to disturb, and
+    // nothing to ask.
+    if (auto *root = glk_window_get_root(); root != nullptr) {
+        double w = 0, h = 0;
+        quengle_window_get_box(root, nullptr, nullptr, &w, &h);
+        if (w > 0 && h > 0) {
+            full_window_width = static_cast<glui32>(w);
+            full_window_height = static_cast<glui32>(h);
+            return;
+        }
+    }
+#endif
     auto gwin = glk_window_open(glk_window_get_root(), winmethod_Above | winmethod_Proportional | winmethod_NoBorder, 100, wintype_Graphics, 0);
     if (gwin != nullptr) {
         glui32 w, h;
