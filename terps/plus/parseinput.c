@@ -92,6 +92,15 @@ int CompareUpToHashSign(const char *word1, const char *word2)
    a valid response is given. Returns 1 for yes, 0 for no. The expected
    characters are taken from the localised system messages. */
 #ifdef QUENGLE
+#include <emscripten.h>
+/* quengle: the page puts yes / no buttons under the question (a touch screen with no keyboard up), sending the
+   letters given */
+static void QuengleAskYesNo(int yes, int no)
+{
+    EM_ASM({ if (Dialog.quengle_yes_no) Dialog.quengle_yes_no(String.fromCharCode($0), String.fromCharCode($1)); }, yes, no);
+}
+#endif
+#ifdef QUENGLE
 /* quengle: a line's first letter. a single-key wait has nothing to type into on an ipad without a keyboard: a tap,
    or the key bar's return, sends return ("answer yes or no" forever). a line gets the keyboard: "yes", "y", "No"
    all do */
@@ -103,6 +112,7 @@ int YesOrNo(void)
     event_t ev;
 
     for (;;) {
+        QuengleAskYesNo(toupper(y), toupper(n));
         glk_request_line_event(Bottom, buf, sizeof buf - 1, 0);
         do {
             glk_select(&ev);
