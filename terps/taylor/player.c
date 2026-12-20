@@ -39,6 +39,16 @@
 
 #include "taylor.h"
 
+#ifdef QUENGLE
+#include <emscripten.h>
+/* quengle: the page puts yes / no buttons under the question (a touch screen with no keyboard up), sending the
+   letters given */
+static void QuengleAskYesNo(int yes, int no)
+{
+    EM_ASM({ if (Dialog.quengle_yes_no) Dialog.quengle_yes_no(String.fromCharCode($0), String.fromCharCode($1)); }, yes, no);
+}
+#endif
+
 uint8_t Flag[128];      /* Game state flags (conditions, counters, etc.) */
 uint8_t ObjectLoc[256]; /* Room number or special location of each object */
 
@@ -190,6 +200,9 @@ static int GetGlkFileLength(strid_t stream)
 int YesOrNo(void)
 {
     while (1) {
+#ifdef QUENGLE
+        QuengleAskYesNo('Y', 'N');
+#endif
         uint8_t c = WaitCharacter();
         /* Don't echo Return (keycode_Return, cut down to a byte). */
         if (c == (uint8_t)keycode_Return)
