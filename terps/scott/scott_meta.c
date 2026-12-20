@@ -433,6 +433,16 @@ static glui32 GetKeyPress(int unicode)
 }
 
 #ifdef QUENGLE
+#include <emscripten.h>
+/* quengle: the page puts yes / no buttons under the question (a touch screen with no keyboard up), sending the
+   letters given */
+static void QuengleAskYesNo(int yes, int no)
+{
+    EM_ASM({ if (Dialog.quengle_yes_no) Dialog.quengle_yes_no(String.fromCharCode($0), String.fromCharCode($1)); }, yes, no);
+}
+#endif
+
+#ifdef QUENGLE
 /* quengle: a line's first letter. a single-key wait has nothing to type into on an ipad without a keyboard: a tap,
    or the key bar's return, sent return ("answer yes or no" forever). a line gets the prompt, the keyboard, the key
    bar: "yes", "y", "No" all do */
@@ -502,6 +512,7 @@ int YesOrNo(void)
 
     do {
 #ifdef QUENGLE
+        QuengleAskYesNo(toupper(y), toupper(n));
         glui32 key = QuengleFirstLetter();
 #else
         glui32 key = GetKeyPress(1);
