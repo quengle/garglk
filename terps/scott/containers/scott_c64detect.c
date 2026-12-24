@@ -189,6 +189,7 @@ static const c64rec c64_registry[] = {
     { GREMLINS_C64,        0x2ab00,   0x331a, TYPE_D64, 2, NULL, NULL, 0, 0xd80f, 0xc782, 0x1f00, 0 }, /* Gremlins C64 (D64) version alt 5 * Beta Dynamic Compressor v3.x/FX * Mr.Cross v2.x */
     { GREMLINS_GERMAN_C64, 0xc003,    0x558c, TYPE_T64, 1, NULL,       NULL, 0, 0xd801, 0xc6c0, 0x1f00, 0 }, /* German Gremlins C64 (T64) * TBC Multicompactor v2.x */
     { GREMLINS_GERMAN_C64, 0x2ab00,   0x6729, TYPE_D64, 2, NULL,       NULL, 0, 0xdc02, 0xcac1, 0x1f00, 0 }, /* German Gremlins C64 (D64) version * Exomizer */
+    { GREMLINS_GERMAN_C64, 0x2ab00,   0x5d7c, TYPE_D64, 1, NULL,       NULL, 0, 0xd801, 0xc6c0, 0x1f00, 0 }, /* German Gremlins C64 (D64) TCI crack: the T64's program, one packing */
 
     { SUPERGRAN_C64, 0x726f, 0x0901, TYPE_T64, 1, NULL, NULL, 0, 0xd802, 0xc623, 0x1f00, 0 }, /* Super Gran C64 (T64) PUCrunch Generic Hack */
     { SUPERGRAN_C64, 0x2ab00, 0x538c, TYPE_D64, 1, NULL, NULL, 0, 0xd802, 0xc623, 0x1f00, 0 }, /* Super Gran C64 (D64) PUCrunch Generic Hack */
